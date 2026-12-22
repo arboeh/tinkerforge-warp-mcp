@@ -4,6 +4,9 @@
 
 ## MCP server for the Tinkerforge WARP wallbox
 
+[![CI](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/arboeh/tinkerforge-warp-mcp/branch/main/graph/badge.svg)](https://codecov.io/gh/arboeh/tinkerforge-warp-mcp)
+[![CodeQL](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/codeql.yml/badge.svg)](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-stdio-5A32A3)](https://modelcontextprotocol.io)
@@ -15,8 +18,8 @@
 
 **tinkerforge-warp-mcp** lets an AI assistant (VS Code / Copilot, Claude Code, Claude Desktop) read
 and control a [Tinkerforge WARP](https://www.warp-charger.com/) charger directly over MQTT. It is
-independent of Home Assistant. Topics follow the Home Assistant integration
-[mABwarp](https://github.com/arboeh/mABwarp).
+independent of Home Assistant. The topics come from the WARP MQTT API; the Home Assistant integration
+[warp3-charger](https://github.com/holzwerkstatt/warp3-charger) uses the same interface.
 
 ## Features
 
@@ -157,7 +160,7 @@ With `WARP_READ_ONLY=true` the three write tools do not appear in `tools/list`.
 
 | Device | Status |
 | --- | --- |
-| Tinkerforge WARP3 | topics verified by [mABwarp](https://github.com/arboeh/mABwarp); this server not yet tested live |
+| Tinkerforge WARP3 | topics from the WARP MQTT API, confirmed on a WARP3 (see [docs/mqtt-topics.md](docs/mqtt-topics.md)); this server not yet tested live |
 | Tinkerforge WARP2 | untested |
 | Tinkerforge WARP4 | untested |
 
@@ -174,6 +177,7 @@ Topics, payloads and units: [docs/mqtt-topics.md](docs/mqtt-topics.md).
   are sent to the AI provider of your client.
 - Write tools have no rate limit and no opt-in flag. Use `WARP_READ_ONLY=true` unless you want them.
 - `uvx --from git+...@v0.1.0` is pinned to the release tag; without the `@v0.1.0` suffix it would run the latest commit of the default branch.
+- To report a vulnerability, see [SECURITY.md](SECURITY.md) (GitHub private vulnerability reporting).
 
 ## Development
 

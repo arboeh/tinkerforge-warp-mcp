@@ -4,6 +4,9 @@
 
 ## MCP-Server für die Tinkerforge-WARP-Wallbox
 
+[![CI](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/arboeh/tinkerforge-warp-mcp/branch/main/graph/badge.svg)](https://codecov.io/gh/arboeh/tinkerforge-warp-mcp)
+[![CodeQL](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/codeql.yml/badge.svg)](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-stdio-5A32A3)](https://modelcontextprotocol.io)
@@ -15,8 +18,8 @@
 
 **tinkerforge-warp-mcp** lässt einen KI-Assistenten (VS Code / Copilot, Claude Code, Claude Desktop)
 eine [Tinkerforge WARP](https://www.warp-charger.com/) direkt über MQTT lesen und steuern. Der
-Server braucht kein Home Assistant. Die Topics folgen der Home-Assistant-Integration
-[mABwarp](https://github.com/arboeh/mABwarp).
+Server braucht kein Home Assistant. Die Topics stammen aus der WARP-MQTT-API; die Home-Assistant-Integration
+[warp3-charger](https://github.com/holzwerkstatt/warp3-charger) nutzt dieselbe Schnittstelle.
 
 ## Funktionen
 
@@ -157,7 +160,7 @@ Mit `WARP_READ_ONLY=true` fehlen die drei Schreib-Tools in `tools/list`.
 
 | Gerät | Status |
 | --- | --- |
-| Tinkerforge WARP3 | Topics durch [mABwarp](https://github.com/arboeh/mABwarp) belegt; dieser Server noch nicht live getestet |
+| Tinkerforge WARP3 | Topics aus der WARP-MQTT-API, an einer WARP3 bestätigt (siehe [docs/mqtt-topics.md](docs/mqtt-topics.md)); dieser Server noch nicht live getestet |
 | Tinkerforge WARP2 | ungetestet |
 | Tinkerforge WARP4 | ungetestet |
 
@@ -173,6 +176,7 @@ Topics, Payloads und Einheiten: [docs/mqtt-topics.md](docs/mqtt-topics.md) (engl
 - Statusantworten enthalten Broker-Adresse und Basis-Topic (mit WARP-UID) und gehen über den Client an den KI-Anbieter.
 - Schreibende Tools haben kein Rate-Limit und keinen Opt-in-Schalter. Ohne Bedarf `WARP_READ_ONLY=true` setzen.
 - `uvx --from git+...@v0.1.0` ist auf den Release-Tag gepinnt; ohne den Zusatz `@v0.1.0` startet es den neuesten Commit des Standard-Branches.
+- Sicherheitslücken melden: siehe [SECURITY.md](SECURITY.md) (privates Melden über GitHub).
 
 ## Entwicklung
 

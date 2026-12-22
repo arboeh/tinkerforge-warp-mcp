@@ -9,8 +9,8 @@ cached either.
 
 **Status column**
 
-- **verified**: used by the reference implementation
-  [mABwarp](https://github.com/arboeh/mABwarp) (Home Assistant integration, tested on a WARP3)
+- **verified**: confirmed on a real WARP3 by the author (earlier Home Assistant setup);
+  `evse/*` and `power_manager/*` topics are also used by [warp3-charger](https://github.com/holzwerkstatt/warp3-charger)
 - **unverified**: taken from the WARP API documentation, never exercised on hardware by this project
 
 ## State topics (read)
@@ -33,8 +33,7 @@ cached either.
 | `evse/stop_charging` | `null` | `control_charging` (`stop`) | verified |
 | `power_manager/external_control_update` | `{"phases_wanted": 1 \| 3}` | `set_phase_switching` | **unverified** |
 
-mABwarp only reads the phase state and never writes it. The phase topic and payload come from the
-WARP API documentation; test it against your charger before relying on it. The tool answer and
+The phase topic and payload come from the WARP API documentation and were never written on hardware; test it against your charger before relying on it. The tool answer and
 description carry the same warning.
 
 ## Units
@@ -63,7 +62,7 @@ Other raw values are passed through as `unbekannt (Rohwert n)`. The meaning of `
 ## Meter value IDs
 
 `meters/1/values[i]` belongs to `meters/1/value_ids[i]`. Values are assigned **by ID**, never by
-fixed position. IDs verified with a Shelly 3EM Pro in mABwarp; other meters may use other IDs, a
+fixed position. IDs seen with a Shelly 3EM Pro; other meters may use other IDs, a
 missing ID is reported as `null`.
 
 | ID | Quantity |
@@ -79,5 +78,5 @@ If `value_ids` and `values` differ in length, or one of them has not arrived yet
 
 ## Differences to the original task text
 
-The task text mentioned `warp2/<uid>/...` and `meter/values`. The reference implementation uses a
-free prefix and `meters/1/values`; this project follows the reference.
+The task text mentioned `warp2/<uid>/...` and `meter/values`. This project uses a free base topic
+and `meters/1/values`, as seen on a real WARP3.

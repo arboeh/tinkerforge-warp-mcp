@@ -16,6 +16,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Configuration by environment variables and CLI flags; the server starts even if the broker is
   unreachable and reconnects with backoff
 - Meter values are assigned by value ID, not by array position
+- CI on GitHub Actions (ruff, mypy, pytest with coverage on Python 3.12 and 3.13), Codecov, CodeQL,
+  weekly Dependabot (pip, github-actions), `SECURITY.md`; actions pinned by commit SHA
 
 ### Security
 

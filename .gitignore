@@ -23,3 +23,6 @@ uv.lock
 .history/
 .DS_Store
 Thumbs.db
+
+# Local logs
+logs/
