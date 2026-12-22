@@ -1,0 +1,30 @@
+{
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "warp-mqtt-password",
+      "description": "MQTT password",
+      "password": true
+    }
+  ],
+  "servers": {
+    "tinkerforge-warp": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/arboeh/tinkerforge-warp-mcp",
+        "tinkerforge-warp-mcp"
+      ],
+      "env": {
+        "WARP_MQTT_HOST": "your-broker.local",
+        "WARP_MQTT_PORT": "1883",
+        "WARP_MQTT_USER": "warp",
+        "WARP_MQTT_PASSWORD": "${input:warp-mqtt-password}",
+        "WARP_BASE_TOPIC": "warp2/ABC",
+        "WARP_READ_ONLY": "true",
+        "WARP_MAX_CURRENT_A": "16"
+      }
+    }
+  }
+}

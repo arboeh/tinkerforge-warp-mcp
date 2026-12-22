@@ -1,0 +1,65 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tinkerforge-warp-mcp"
+version = "0.1.0"
+description = "MCP server for the Tinkerforge WARP wallbox: read status and control charging directly over MQTT."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["mcp", "tinkerforge", "warp", "wallbox", "mqtt", "ev-charging"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Home Automation",
+]
+dependencies = [
+    "mcp>=1.30,<2",
+    "aiomqtt>=2.3,<3",
+]
+
+[project.scripts]
+tinkerforge-warp-mcp = "tinkerforge_warp_mcp.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=5",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tinkerforge_warp_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["tinkerforge_warp_mcp"]
+branch = true
+
+[tool.coverage.report]
+omit = ["*/__main__.py"]
+show_missing = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "T20"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]

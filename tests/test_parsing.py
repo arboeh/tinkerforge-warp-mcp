@@ -1,0 +1,172 @@
+import json
+
+import pytest
+
+from tinkerforge_warp_mcp.models import iec_label
+from tinkerforge_warp_mcp.parsing import (
+    ParseError,
+    parse_charge_limits,
+    parse_evse_state,
+    parse_meter,
+    parse_power_manager_state,
+)
+
+from .conftest import VALUE_IDS, VALUES, payload
+
+
+def test_evse_state_converts_milliamps_to_amps() -> None:
+    state = parse_evse_state(
+        payload(
+            {
+                "iec61851_state": 2,
+                "charger_state": 3,
+                "allowed_charging_current": 13500,
+                "error_state": 0,
+            }
+        )
+    )
+
+    assert state.allowed_current_a == 13.5
+    assert state.iec61851_state == 2
+    assert state.charger_state == 3
+    assert state.error_state == 0
+
+
+def test_evse_state_missing_fields_become_none() -> None:
+    state = parse_evse_state(payload({}))
+
+    assert state.iec61851_state is None
+    assert state.allowed_current_a is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "text"),
+    [(0, "A"), (1, "B"), (2, "C"), (3, "D"), (4, "Fehler")],
+)
+def test_iec_states_have_plain_text(raw: int, text: str) -> None:
+    assert text in iec_label(raw)
+
+
+def test_unknown_iec_state_keeps_raw_value() -> None:
+    assert "42" in iec_label(42)
+    assert iec_label(None) == "unbekannt"
+
+
+def test_evse_state_as_dict_contains_label_and_raw() -> None:
+    data = parse_evse_state(payload({"iec61851_state": 2})).as_dict()
+
+    assert data["iec61851_state"] == 2
+    assert "C" in str(data["iec61851_label"])
+
+
+@pytest.mark.parametrize("raw", [b"not json", b"\xff\xfe", b"[1, 2]", b'"text"'])
+def test_evse_state_rejects_unusable_payloads(raw: bytes) -> None:
+    with pytest.raises(ParseError):
+        parse_evse_state(raw)
+
+
+def test_meter_maps_values_by_id() -> None:
+    meter = parse_meter(payload(VALUE_IDS), payload(VALUES))
+
+    assert meter.voltage_v == (230.1, 231.2, 229.8)
+    assert meter.current_a == (10.0, 11.0, 12.0)
+    assert meter.power_w == (2300.0, 2530.0, 2750.0)
+    assert meter.power_total_w == 7580.0
+    assert meter.energy_total_kwh == 1234.5
+
+
+def test_meter_assignment_survives_changed_id_order() -> None:
+    ids = list(reversed(VALUE_IDS))
+    values = list(reversed(VALUES))
+
+    meter = parse_meter(payload(ids), payload(values))
+
+    assert meter.power_total_w == 7580.0
+    assert meter.voltage_v[0] == 230.1
+
+
+def test_meter_missing_ids_become_none() -> None:
+    meter = parse_meter(payload([74]), payload([500.0]))
+
+    assert meter.power_total_w == 500.0
+    assert meter.voltage_v == (None, None, None)
+    assert meter.energy_total_kwh is None
+
+
+def test_meter_converts_watts_to_kilowatts() -> None:
+    meter = parse_meter(payload([74]), payload([7580.0]))
+
+    assert meter.power_total_kw == 7.58
+    assert meter.as_dict()["power_total_kw"] == 7.58
+
+
+def test_meter_null_and_nan_values_become_none() -> None:
+    raw_values = b"[null, NaN, 230.0]"
+
+    meter = parse_meter(payload([1, 2, 3]), raw_values)
+
+    assert meter.voltage_v == (None, None, 230.0)
+
+
+def test_meter_length_mismatch_reports_incomplete_data() -> None:
+    with pytest.raises(ParseError, match="Zählerdaten unvollständig"):
+        parse_meter(payload([1, 2, 3]), payload([230.0]))
+
+
+def test_meter_non_list_reports_incomplete_data() -> None:
+    with pytest.raises(ParseError, match="Zählerdaten unvollständig"):
+        parse_meter(payload({"a": 1}), payload([1]))
+
+
+def test_meter_invalid_id_is_rejected() -> None:
+    with pytest.raises(ParseError, match="value_id"):
+        parse_meter(payload(["x"]), payload([1.0]))
+
+
+def test_power_manager_state() -> None:
+    state = parse_power_manager_state(
+        payload({"is_3phase": False, "external_control": 1, "config_error_flags": 0})
+    )
+
+    assert state.is_3phase is False
+    assert state.as_dict()["phases_active"] == 1
+
+
+def test_power_manager_non_bool_phase_flag_is_ignored() -> None:
+    state = parse_power_manager_state(payload({"is_3phase": "yes"}))
+
+    assert state.is_3phase is None
+    assert state.as_dict()["phases_active"] is None
+
+
+def test_charge_limits_handle_null_values() -> None:
+    limits = parse_charge_limits(
+        payload({"start_timestamp_ms": 1000, "target_timestamp_ms": None, "start_energy_kwh": 2})
+    )
+
+    assert limits.start_timestamp_ms == 1000
+    assert limits.target_timestamp_ms is None
+    assert limits.start_energy_kwh == 2.0
+    assert limits.target_energy_kwh is None
+
+
+def test_bool_is_not_a_number() -> None:
+    state = parse_evse_state(json.dumps({"allowed_charging_current": True}).encode())
+
+    assert state.allowed_current_a is None
+
+
+def test_huge_integer_value_becomes_none() -> None:
+    raw = b'{"allowed_charging_current": ' + b"9" * 400 + b"}"
+
+    assert parse_evse_state(raw).allowed_current_a is None
+
+
+def test_deeply_nested_json_raises_parse_error() -> None:
+    with pytest.raises(ParseError):
+        parse_evse_state(b"[" * 100000 + b"]" * 100000)
+
+
+def test_integer_over_python_digit_limit_raises_parse_error() -> None:
+    with pytest.raises(ParseError):
+        parse_evse_state(b'{"allowed_charging_current": ' + b"9" * 5000 + b"}")
