@@ -19,7 +19,7 @@ classifiers = [
     "Topic :: Home Automation",
 ]
 dependencies = [
-    "mcp>=1.30,<2",
+    "mcp>=1.30,<3",
     "aiomqtt>=2.3,<3",
 ]
 
