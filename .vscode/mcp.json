@@ -13,7 +13,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/arboeh/tinkerforge-warp-mcp",
+        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v0.1.0",
         "tinkerforge-warp-mcp"
       ],
       "env": {

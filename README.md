@@ -8,7 +8,7 @@
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-stdio-5A32A3)](https://modelcontextprotocol.io)
 [![MQTT](https://img.shields.io/badge/MQTT-based-660066?logo=mqtt)](https://mqtt.org)
-[![Tinkerforge](https://img.shields.io/badge/Tinkerforge-WARP2%20%2F%20WARP3-005B96)](https://www.warp-charger.com/)
+[![Tinkerforge](https://img.shields.io/badge/Tinkerforge-WARP2%20%2F%20WARP3%20%2F%20WARP4-005B96)](https://www.warp-charger.com/)
 
 > **⚠️ Early version (0.1.0)** - tested with fakes only, not yet against a real charger.
 > Write tools change real hardware: start in read-only mode first.
@@ -32,12 +32,12 @@ independent of Home Assistant. Topics follow the Home Assistant integration
 
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/) (`uvx` / `uv run`)
 - MQTT broker that your WARP charger publishes to
-- Tinkerforge WARP2 or WARP3 (see *Supported devices*)
+- Tinkerforge WARP2, WARP3 or WARP4 (see *Supported devices*)
 
 ## Quick start
 
 ```bash
-uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp tinkerforge-warp-mcp
+uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v0.1.0 tinkerforge-warp-mcp
 ```
 
 From a local checkout: `uv run tinkerforge-warp-mcp` or `uvx --from . tinkerforge-warp-mcp`.
@@ -79,7 +79,7 @@ Create `.vscode/mcp.json` (the password is asked for and not stored in the file)
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/arboeh/tinkerforge-warp-mcp",
+        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v0.1.0",
         "tinkerforge-warp-mcp"
       ],
       "env": {
@@ -103,7 +103,7 @@ claude mcp add tinkerforge-warp \
   --env WARP_MQTT_HOST=your-broker.local \
   --env WARP_BASE_TOPIC=warp2/ABC \
   --env WARP_READ_ONLY=true \
-  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp tinkerforge-warp-mcp
+  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v0.1.0 tinkerforge-warp-mcp
 ```
 
 Add `--env WARP_MQTT_USER=... --env WARP_MQTT_PASSWORD=...` if your broker needs a login.
@@ -119,7 +119,7 @@ Add to `claude_desktop_config.json`:
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/arboeh/tinkerforge-warp-mcp",
+        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v0.1.0",
         "tinkerforge-warp-mcp"
       ],
       "env": {
@@ -159,6 +159,7 @@ With `WARP_READ_ONLY=true` the three write tools do not appear in `tools/list`.
 | --- | --- |
 | Tinkerforge WARP3 | topics verified by [mABwarp](https://github.com/arboeh/mABwarp); this server not yet tested live |
 | Tinkerforge WARP2 | untested |
+| Tinkerforge WARP4 | untested |
 
 Topics, payloads and units: [docs/mqtt-topics.md](docs/mqtt-topics.md).
 
@@ -172,7 +173,7 @@ Topics, payloads and units: [docs/mqtt-topics.md](docs/mqtt-topics.md).
 - Status answers contain the broker address and the base topic (which includes the charger UID) and
   are sent to the AI provider of your client.
 - Write tools have no rate limit and no opt-in flag. Use `WARP_READ_ONLY=true` unless you want them.
-- Until a release tag exists, `uvx --from git+...` runs the latest commit of the default branch.
+- `uvx --from git+...@v0.1.0` is pinned to the release tag; without the `@v0.1.0` suffix it would run the latest commit of the default branch.
 
 ## Development
 

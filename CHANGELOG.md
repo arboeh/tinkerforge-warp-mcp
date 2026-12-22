@@ -32,5 +32,5 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - No rate limit on write tools
 - Broker content (for example value IDs) is passed to the MCP client unchanged, and status answers
   contain broker address and base topic
-- `uv.lock` is git-ignored and `uvx --from git+...` is not pinned to a tag
+- `uv.lock` is git-ignored (the `uvx` examples are pinned to the `v0.1.0` tag)
 - Docker image is pinned by tag only, not by digest
