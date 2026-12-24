@@ -1,0 +1,5 @@
+<svg width="360" height="40" xmlns="http://www.w3.org/2000/svg">
+  <text x="0" y="30" font-size="32" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-weight="600" letter-spacing="-1">
+    <tspan fill="#e6edf3">tinkerforge-</tspan><tspan fill="#d35400" font-weight="700">warp</tspan><tspan fill="#e6edf3">-mcp</tspan>
+  </text>
+</svg>
