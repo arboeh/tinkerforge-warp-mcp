@@ -19,6 +19,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - CI on GitHub Actions (ruff, mypy, pytest with coverage on Python 3.12 and 3.13), Codecov, CodeQL,
   weekly Dependabot (pip, github-actions), `SECURITY.md`; actions pinned by commit SHA
 
+### Changed
+
+- License changed from MIT to AGPL-3.0-only; versions up to 0.1.0 remain MIT licensed
+
 ### Security
 
 - MQTT messages above 64 KiB are not cached

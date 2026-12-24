@@ -1,3 +1,6 @@
+# Copyright (C) 2026 arboeh
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """MCP server for the Tinkerforge WARP wallbox (MQTT, no Home Assistant needed)."""
 
 from importlib.metadata import PackageNotFoundError, version

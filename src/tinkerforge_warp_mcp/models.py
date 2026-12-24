@@ -1,3 +1,6 @@
+# Copyright (C) 2026 arboeh
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Immutable, typed views of the charger state."""
 
 from __future__ import annotations

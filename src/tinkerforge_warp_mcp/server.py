@@ -1,3 +1,6 @@
+# Copyright (C) 2026 arboeh
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """FastMCP server: resources and tools on top of the cache and the MQTT link."""
 
 import asyncio

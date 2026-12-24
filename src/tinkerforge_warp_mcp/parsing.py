@@ -1,3 +1,6 @@
+# Copyright (C) 2026 arboeh
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Parsers from raw MQTT payloads to typed models.
 
 All parsers raise :class:`ParseError` with a readable message instead of leaking

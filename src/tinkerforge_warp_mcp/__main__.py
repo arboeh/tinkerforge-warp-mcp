@@ -1,3 +1,6 @@
+# Copyright (C) 2026 arboeh
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Entry point: ``python -m tinkerforge_warp_mcp`` and the ``tinkerforge-warp-mcp`` script.
 
 stdout belongs to the MCP JSON-RPC stream; all logging goes to stderr.

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 arboeh
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Background MQTT client: fills the cache and publishes commands.
 
 The client never blocks server start-up. If the broker is unreachable it keeps

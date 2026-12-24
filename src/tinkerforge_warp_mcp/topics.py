@@ -1,3 +1,6 @@
+# Copyright (C) 2026 arboeh
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """MQTT topic suffixes and meter value IDs.
 
 Suffixes are relative to the configured base topic (``WARP_BASE_TOPIC``). Which of

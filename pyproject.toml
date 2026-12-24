@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "MCP server for the Tinkerforge WARP wallbox: read status and control charging directly over MQTT."
 readme = "README.md"
 requires-python = ">=3.12"
-license = "MIT"
+license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 keywords = ["mcp", "tinkerforge", "warp", "wallbox", "mqtt", "ev-charging"]
 classifiers = [

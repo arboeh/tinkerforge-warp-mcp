@@ -1,3 +1,6 @@
+# Copyright (C) 2026 arboeh
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """In-memory cache of the latest payload per topic."""
 
 from __future__ import annotations

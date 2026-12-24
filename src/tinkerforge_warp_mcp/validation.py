@@ -1,3 +1,6 @@
+# Copyright (C) 2026 arboeh
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Guardrails for everything that is written to the wallbox."""
 
 from __future__ import annotations

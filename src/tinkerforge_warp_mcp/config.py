@@ -1,3 +1,6 @@
+# Copyright (C) 2026 arboeh
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Runtime configuration from environment variables and CLI flags (CLI wins)."""
 
 from __future__ import annotations
