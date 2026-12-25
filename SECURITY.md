@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 0.1.x   | yes       |
+| 1.0.x   | yes       |
+| 0.1.x   | no        |
 
 Only the latest released version receives fixes.
 
@@ -17,10 +18,17 @@ there is no guaranteed response time.
 
 ## Scope notes
 
-- The server talks MQTT **without TLS** for now. Password and commands travel in clear text; use
-  it only on a trusted network.
-- Write tools change real hardware. Use read-only mode (`WARP_READ_ONLY`) unless you need control.
-- `set_phase_switching` uses a topic that is not verified on hardware.
-- Status answers contain the broker address and base topic.
+- **No TLS.** Over MQTT, password and commands travel in clear text.
+- **HTTP** is plain text too. Digest authentication keeps the password itself off the wire, but an
+  eavesdropper can try to guess it offline, and an active attacker can change commands and answers.
+  Without HTTP authentication on the charger, anyone on the network can control it.
+- Use either transport only on a trusted network. Turn on the charger's login and pick a strong password.
+- Write tools change real hardware and are **enabled by default**. Use read-only mode
+  (`WARP_READ_ONLY=true`) unless you need control. There is no rate limit.
+- Pass passwords as environment variables: command lines are visible to other local users.
+- Status answers contain the broker address and base topic or the charger host, the charge history
+  contains user IDs. They are sent to the AI provider of your client.
+- Text sent by the charger in an error answer reaches the assistant: it is cut to one line of 200
+  characters and marked as data, which lowers but does not remove the risk of prompt injection.
 
 See the "Known limitations" in [CHANGELOG.md](CHANGELOG.md) and the README for details.

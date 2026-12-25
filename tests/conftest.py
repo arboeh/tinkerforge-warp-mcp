@@ -20,6 +20,10 @@ class FakeLink:
     connected: bool = True
     last_error: str | None = None
     published: list[tuple[str, str]] = field(default_factory=list)
+    refreshed: list[tuple[str, ...]] = field(default_factory=list)
+
+    async def refresh(self, suffixes: tuple[str, ...]) -> None:
+        self.refreshed.append(suffixes)
 
     async def publish(self, suffix: str, payload: str) -> None:
         self.published.append((suffix, payload))

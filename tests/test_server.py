@@ -1,8 +1,10 @@
 import asyncio
 import json
 
+import aiomqtt
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp import Client
+from mcp.server.mcpserver.exceptions import ToolError
 
 from tinkerforge_warp_mcp import topics
 from tinkerforge_warp_mcp.cache import StateCache
@@ -15,12 +17,12 @@ from tinkerforge_warp_mcp.mqtt_client import (
     next_backoff,
     payload_bytes,
 )
-from tinkerforge_warp_mcp.server import WarpService, build_server
+from tinkerforge_warp_mcp.server import WarpService, build_server, create_server
 from tinkerforge_warp_mcp.validation import ValidationError
 
-from .conftest import FakeLink
+from .conftest import FakeLink, payload
 
-READ_TOOLS = {"get_charger_status", "get_meter_details"}
+READ_TOOLS = {"get_charger_status", "get_meter_details", "get_charge_history"}
 WRITE_TOOLS = {"set_charging_current", "control_charging", "set_phase_switching"}
 
 
@@ -40,6 +42,7 @@ def test_status_with_full_cache(
     assert "C" in status["evse"]["iec61851_label"]
     assert status["evse"]["age_s"] >= 0
     assert status["power_manager"]["phases_active"] == 3
+    assert status["meter"].pop("age_s") >= 0
     assert status["meter"] == {"power_total_kw": 7.58, "energy_total_kwh": 1234.5}
 
 
@@ -175,7 +178,7 @@ async def test_phase_switching_publishes_and_flags_unverified_topic(
     assert link.published == [
         (topics.POWER_MANAGER_EXTERNAL_CONTROL_UPDATE, '{"phases_wanted": 1}')
     ]
-    assert "UNGEPRÜFT" in result["note"]
+    assert "phases_active" in result["note"]
 
 
 async def test_phase_switching_rejects_two_phases(
@@ -222,13 +225,15 @@ async def test_tool_annotations_mark_read_and_destructive_tools(
     tools = {tool.name: tool.annotations for tool in await server.list_tools()}
 
     assert tools["get_charger_status"] is not None
-    assert tools["get_charger_status"].readOnlyHint is True
+    assert tools["get_charger_status"].read_only_hint is True
     assert tools["get_meter_details"] is not None
-    assert tools["get_meter_details"].readOnlyHint is True
+    assert tools["get_meter_details"].read_only_hint is True
     assert tools["set_phase_switching"] is not None
-    assert tools["set_phase_switching"].destructiveHint is True
+    assert tools["set_phase_switching"].destructive_hint is True
     assert tools["control_charging"] is not None
-    assert tools["control_charging"].destructiveHint is False
+    assert tools["control_charging"].destructive_hint is True
+    assert tools["set_charging_current"] is not None
+    assert tools["set_charging_current"].destructive_hint is True
 
 
 async def test_resources_are_registered(
@@ -261,6 +266,53 @@ async def test_tool_call_rejects_bad_current_through_server(
         await server.call_tool("set_charging_current", {"current_ampere": value})
 
     assert link.published == []
+
+
+async def test_meter_details_show_age(
+    settings: Settings, filled_cache: StateCache, link: FakeLink
+) -> None:
+    result = make_service(settings, filled_cache, link).get_meter_details()
+
+    assert result["meter"]["age_s"] >= 0
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "expected"),
+    [
+        ("set_charging_current", {"current_ampere": 99}, "außerhalb des Bereichs"),
+        ("set_phase_switching", {"phases": 2}, "nur 1 oder 3"),
+        ("get_charge_history", {"limit": 99}, "außerhalb von 1 bis"),
+        ("control_charging", {"action": "stop"}, "nicht gesendet"),
+    ],
+)
+async def test_error_text_reaches_the_client(
+    settings: Settings, cache: StateCache, tool: str, arguments: dict[str, object], expected: str
+) -> None:
+    server = build_server(settings, cache, FakeLink(connected=False))
+
+    async with Client(server) as client:
+        result = await client.call_tool(tool, arguments)
+
+    assert result.is_error
+    assert expected in str(result.content)
+
+
+async def test_read_only_mode_over_http_registers_no_write_tools() -> None:
+    server = create_server(Settings(transport="http", http_host="warp.test", read_only=True))
+
+    assert {tool.name for tool in await server.list_tools()} == READ_TOOLS
+
+
+def test_meter_age_follows_the_values_not_the_id_list(settings: Settings, link: FakeLink) -> None:
+    now = [0.0]
+    cache = StateCache(clock=lambda: now[0])
+    cache.set(topics.METERS_VALUE_IDS, b"[74]")  # sent once by MQTT
+    now[0] = 3600.0
+    cache.set(topics.METERS_VALUES, b"[7580]")
+
+    result = make_service(settings, cache, link).get_meter_details()
+
+    assert result["meter"]["age_s"] == 0.0
 
 
 async def test_status_tool_works_without_broker(settings: Settings, cache: StateCache) -> None:
@@ -357,8 +409,24 @@ async def test_publish_without_puback_raises(
     monkeypatch.setattr("tinkerforge_warp_mcp.mqtt_client.PUBLISH_TIMEOUT_S", 0.05)
     client = _connected_client(cache, _RecordingClient(hang=True))
 
-    with pytest.raises(NotConnectedError, match="keine Bestätigung"):
+    with pytest.raises(NotConnectedError, match=r"keine Bestätigung.*Ergebnis unbekannt"):
         await client.publish("evse/stop_charging", "null")
+
+
+async def test_publish_error_after_send_reports_unknown_result(cache: StateCache) -> None:
+    client = _connected_client(cache, _RecordingClient(error=aiomqtt.MqttError("weg")))
+
+    with pytest.raises(NotConnectedError, match=r"weg.*Ergebnis unbekannt"):
+        await client.publish("evse/stop_charging", "null")
+
+
+def test_client_caches_state_topics_only(cache: StateCache) -> None:
+    client = MqttClient(Settings(base_topic="warp2/ABC"), cache)
+
+    client.handle_message("warp2/ABC/foreign/topic", b"{}")
+    client.handle_message("warp2/ABC/evse/state", b"{}")
+
+    assert cache.topics() == ("evse/state",)
 
 
 def test_client_drops_oversized_payload(cache: StateCache) -> None:
@@ -368,3 +436,120 @@ def test_client_drops_oversized_payload(cache: StateCache) -> None:
     client.handle_message("warp2/ABC/meters/1/values", b"[]")
 
     assert cache.topics() == ("meters/1/values",)
+
+
+# --- reads refresh the link, history, evcc note -------------------------------
+async def test_read_tool_refreshes_only_state_topics(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    server = build_server(settings, cache, link)
+
+    await server.call_tool("get_charger_status", {})
+
+    assert link.refreshed
+    assert topics.EVSE_STATE in link.refreshed[0]
+    assert not set(link.refreshed[0]) & topics.COMMAND_TOPICS
+
+
+async def test_history_tool_returns_sessions(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    cache.set(
+        topics.LAST_CHARGES,
+        payload(
+            [{"timestamp_minutes": 0, "charge_duration": 60, "user_id": 0, "energy_charged": 1.5}]
+        ),
+    )
+
+    history = make_service(settings, cache, link).get_charge_history(10)
+
+    assert history["summary"]["count"] == 1
+    assert history["sessions"][0]["energy_kwh"] == 1.5
+
+
+def test_history_without_data_reports_error(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    history = make_service(settings, cache, link).get_charge_history(10)
+
+    assert "error" in history
+
+
+@pytest.mark.parametrize("limit", [0, 31, True, "5"])
+def test_history_rejects_bad_limit(
+    settings: Settings, cache: StateCache, link: FakeLink, limit: object
+) -> None:
+    with pytest.raises(ValidationError):
+        make_service(settings, cache, link).get_charge_history(limit)
+
+
+async def test_write_results_warn_about_evcc(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    service = make_service(settings, cache, link)
+
+    results = [
+        await service.set_charging_current(8),
+        await service.control_charging("stop"),
+        await service.set_phase_switching(1),
+    ]
+
+    assert all("evcc" in result["note"] for result in results)
+
+
+def test_http_connection_info_names_host_not_broker(cache: StateCache) -> None:
+    settings = Settings(transport="http", http_host="warp3.local")
+
+    status = make_service(settings, cache, FakeLink(connected=False)).get_status()
+
+    assert status["connection"]["transport"] == "http"
+    assert status["connection"]["host"] == "warp3.local"
+    assert "broker" not in status["connection"]
+    assert "warp3.local" in status["hint"]
+    assert "MQTT" not in status["hint"]
+
+
+def test_history_without_meter_has_no_energy_total(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    cache.set(
+        topics.LAST_CHARGES,
+        payload(
+            [
+                {
+                    "timestamp_minutes": 29959969,
+                    "charge_duration": 242624,
+                    "user_id": 0,
+                    "energy_charged": None,
+                    "charger_name": "x",
+                }
+            ]
+        ),
+    )
+
+    history = make_service(settings, cache, link).get_charge_history(10)
+
+    assert history["summary"] == {
+        "count": 1,
+        "count_with_energy": 0,
+        "energy_total_kwh": None,
+        "energy_avg_kwh": None,
+    }
+    assert "Zähler" in history["note"]
+
+
+def test_current_command_uses_documented_topic() -> None:
+    assert topics.EVSE_SET_EXTERNAL_CURRENT == "evse/external_current_update"
+
+
+@pytest.mark.parametrize(("second", "partial"), [("null", True), ("2.0", False)])
+def test_history_summary_marks_partial_totals(
+    settings: Settings, cache: StateCache, link: FakeLink, second: str, partial: bool
+) -> None:
+    entries = f'[{{"energy_charged": 3.0}}, {{"energy_charged": {second}}}]'
+    cache.set(topics.LAST_CHARGES, entries.encode())
+
+    result = make_service(settings, cache, link).get_charge_history(10)
+
+    assert result["summary"]["count_with_energy"] == (1 if partial else 2)
+    assert ("note" in result) is partial

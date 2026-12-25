@@ -118,3 +118,21 @@ class ChargeLimits:
 
 def _rounded(value: float | None) -> float | None:
     return None if value is None else round(value, 3)
+
+
+@dataclass(frozen=True, slots=True)
+class ChargeSession:
+    """One finished charge from ``charge_tracker/last_charges``."""
+
+    start: str | None
+    duration_s: int | None
+    energy_kwh: float | None
+    user_id: int | None
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "start": self.start,
+            "duration_s": self.duration_s,
+            "energy_kwh": self.energy_kwh,
+            "user_id": self.user_id,
+        }

@@ -5,6 +5,55 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-25
+
+### Added
+
+- HTTP transport as an alternative to MQTT (`WARP_TRANSPORT=http`, `WARP_HTTP_HOST`,
+  `WARP_HTTP_USER`, `WARP_HTTP_PASSWORD` and CLI flags), reading and writing, with digest
+  authentication
+- Tool `get_charge_history`: up to 30 past charges, newest first, with a summary
+  (`count_with_energy` says how many charges the energy sum covers)
+- `meter.age_s` in status and meter details
+- Notes that evcc or another energy manager can override written values
+- CI on GitHub Actions (ruff, mypy, pytest with coverage on Python 3.12 and 3.13), Codecov, CodeQL,
+  weekly Dependabot, `SECURITY.md`; actions pinned by commit SHA
+
+### Changed
+
+- License changed from MIT to AGPL-3.0-only; versions up to 0.1.0 remain MIT licensed
+- Requires `mcp` 2.x and `httpx2`
+- All three write tools are marked as destructive
+- Tested on a real WARP3 Charger Smart (firmware 2.15.0): reading and writing over MQTT and HTTP
+
+### Fixed
+
+- `set_charging_current` published to a wrong topic (`evse/set_external_current`); it now uses
+  `evse/external_current_update`
+- `phases_active` was always `null`; it is now read from `power_manager/low_level_state`
+- `energy_total_kwh` was `null` with meters that only report imported energy (value ID 209)
+- Rejected arguments and failed commands show their reason in the client
+
+### Security
+
+- Only the state topics are cached; anything else below the base topic is ignored
+- Text from the charger in error messages is reduced to one printable, shortened line and marked
+  as data
+- A failed or unconfirmed command is reported as "result unknown"
+- The HTTP transport never sends GET to a command path, follows no redirects and ignores proxy
+  settings
+
+### Known limitations
+
+- No TLS: use only on a trusted network
+- Write tools are enabled by default and have no rate limit
+- The answer to an HTTP command has no size limit and no overall time limit
+- Dependencies are not locked (`uv.lock` is git-ignored); the `uvx` examples pin the code, not the
+  dependency versions
+- Docker image is pinned by tag only, not by digest
+
+## [0.1.0] - 2026-12-22
+
 ### Added
 
 - MCP server (stdio) for the Tinkerforge WARP wallbox over MQTT, no Home Assistant required
@@ -16,12 +65,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Configuration by environment variables and CLI flags; the server starts even if the broker is
   unreachable and reconnects with backoff
 - Meter values are assigned by value ID, not by array position
-- CI on GitHub Actions (ruff, mypy, pytest with coverage on Python 3.12 and 3.13), Codecov, CodeQL,
-  weekly Dependabot (pip, github-actions), `SECURITY.md`; actions pinned by commit SHA
-
-### Changed
-
-- License changed from MIT to AGPL-3.0-only; versions up to 0.1.0 remain MIT licensed
 
 ### Security
 
