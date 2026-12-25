@@ -78,6 +78,10 @@ def load_settings(
     http_host = _parse_http_host(pick(args.http_host, "WARP_HTTP_HOST"))
     http_user = pick(args.http_user, "WARP_HTTP_USER")
     http_password = pick(args.http_password, "WARP_HTTP_PASSWORD")
+    if http_user is not None and not (http_user.isascii() and http_user.isprintable()):
+        raise ConfigError(
+            "WARP_HTTP_USER: nur druckbare ASCII-Zeichen (keine Umlaute oder Steuerzeichen)."
+        )
     if transport == "http":
         if http_host is None:
             raise ConfigError("WARP_TRANSPORT=http braucht WARP_HTTP_HOST.")

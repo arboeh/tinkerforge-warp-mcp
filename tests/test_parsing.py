@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -7,12 +8,15 @@ from tinkerforge_warp_mcp.parsing import (
     ParseError,
     parse_charge_history,
     parse_charge_limits,
+    parse_charging_slots,
+    parse_current_charge,
     parse_evse_state,
     parse_meter,
+    parse_power_history,
     parse_power_manager_state,
 )
 
-from .conftest import VALUE_IDS, VALUES, payload
+from .conftest import CURRENT_CHARGE, VALUE_IDS, VALUES, payload, slots_payload
 
 
 def test_evse_state_converts_milliamps_to_amps() -> None:
@@ -255,3 +259,100 @@ def test_invalid_value_id_is_not_echoed_in_full() -> None:
 
     assert len(str(caught.value)) < 150
     assert str(caught.value).isprintable()
+
+
+# --- 1.1 read values ---------------------------------------------------------
+def test_slots_report_lowest_active_limit_and_its_source() -> None:
+    slots = parse_charging_slots(slots_payload(s0=(16000, True), s8=(0, True), s9=(6000, False)))
+
+    assert len(slots) == 18
+    assert (slots[8].name, slots[8].max_current_a, slots[8].active) == ("external", 0.0, True)
+    assert slots[0].name == "incoming_cable"
+
+
+def test_slots_name_unknown_index() -> None:
+    raw = payload([{"max_current": 6000, "active": True}] * 19)
+
+    assert parse_charging_slots(raw)[18].name == "slot_18"
+
+
+@pytest.mark.parametrize("raw", [b"{}", b"nonsense", b"[1]"])
+def test_slots_reject_wrong_format(raw: bytes) -> None:
+    with pytest.raises(ParseError):
+        parse_charging_slots(raw)
+
+
+def test_current_charge_of_connected_vehicle() -> None:
+    charge = parse_current_charge(payload(CURRENT_CHARGE))
+
+    assert charge is not None
+    assert charge.user_id == 0
+    assert charge.start is not None
+    assert charge.start_minutes == 29969985
+    assert charge.meter_start_kwh is None
+    assert "authorization_info" not in charge.as_dict()
+
+
+def test_current_charge_idle_is_none() -> None:
+    assert parse_current_charge(payload({**CURRENT_CHARGE, "user_id": -1})) is None
+
+
+def test_current_charge_without_user_id_is_an_error() -> None:
+    with pytest.raises(ParseError):
+        parse_current_charge(payload({}))
+
+
+NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+
+
+def test_history_is_condensed_per_hour_from_newest() -> None:
+    samples = [100] * 15 + [None] * 14 + [3000]
+    hours = parse_power_history(payload({"offset": 60_000, "samples": samples}), 48, NOW)
+
+    assert [(h.avg_w, h.max_w, h.samples) for h in hours] == [(100, 100, 15), (3000, 3000, 1)]
+    assert datetime.fromisoformat(hours[-1].end) == NOW - timedelta(minutes=1)
+    assert datetime.fromisoformat(hours[0].end) == NOW - timedelta(minutes=61)
+
+
+def test_history_limits_hours_and_marks_gaps() -> None:
+    hours = parse_power_history(payload({"offset": 0, "samples": [5] * 30 + [None] * 15}), 2, NOW)
+
+    assert [(h.avg_w, h.samples) for h in hours] == [(5, 15), (None, 0)]
+
+
+@pytest.mark.parametrize(
+    "raw", [b"[]", b'{"offset": 0}', b'{"samples": []}', b'{"offset": 1e30, "samples": [1]}']
+)
+def test_history_rejects_wrong_format(raw: bytes) -> None:
+    with pytest.raises(ParseError):
+        parse_power_history(raw, 48, NOW)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"[]",
+        payload([{"max_current": 6000, "active": True}] * 33),
+        payload([{"max_current": 0, "active": 1}]),
+        payload([{"max_current": 0}]),
+    ],
+)
+def test_slots_reject_unusable_lists(raw: bytes) -> None:
+    with pytest.raises(ParseError):
+        parse_charging_slots(raw)
+
+
+def test_history_treats_implausible_samples_as_gaps() -> None:
+    raw = payload({"offset": 0, "samples": [1e308, 1e308, -1e308, 2000]})
+
+    hours = parse_power_history(raw, 48, NOW)
+
+    assert [(h.avg_w, h.max_w, h.samples) for h in hours] == [(2000, 2000, 1)]
+
+
+@pytest.mark.parametrize("minutes", [1e307, 99999999999])
+def test_current_charge_drops_unrepresentable_start(minutes: float) -> None:
+    charge = parse_current_charge(payload({**CURRENT_CHARGE, "timestamp_minutes": minutes}))
+
+    assert charge is not None
+    assert (charge.start, charge.start_minutes) == (None, None)

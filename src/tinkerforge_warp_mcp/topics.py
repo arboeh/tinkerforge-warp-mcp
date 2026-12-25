@@ -1,7 +1,7 @@
 # Copyright (C) 2026 arboeh
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""MQTT topic suffixes and meter value IDs.
+"""Topic suffixes (MQTT topics and HTTP paths) and meter value IDs.
 
 Suffixes are relative to the configured base topic (``WARP_BASE_TOPIC``). Which of
 them are verified against a reference implementation is listed in
@@ -10,13 +10,17 @@ them are verified against a reference implementation is listed in
 
 from typing import Final
 
-# --- Subscribed state topics -------------------------------------------------
+# --- State topics (read) -----------------------------------------------------
 EVSE_STATE: Final = "evse/state"
 METERS_VALUES: Final = "meters/1/values"
 METERS_VALUE_IDS: Final = "meters/1/value_ids"
 POWER_MANAGER_STATE: Final = "power_manager/state"
 CHARGE_LIMITS_STATE: Final = "charge_limits/state"
 LAST_CHARGES: Final = "charge_tracker/last_charges"
+CURRENT_CHARGE: Final = "charge_tracker/current_charge"
+EVSE_SLOTS: Final = "evse/slots"
+# 48 h of power values; an HTTP handler of the firmware, never published over MQTT.
+POWER_HISTORY: Final = "meters/1/history"
 # Debug object of the firmware, but the only place that reports ``is_3phase``.
 POWER_MANAGER_LOW_LEVEL_STATE: Final = "power_manager/low_level_state"
 
@@ -31,6 +35,9 @@ STATE_TOPICS: Final = frozenset(
         POWER_MANAGER_LOW_LEVEL_STATE,
         CHARGE_LIMITS_STATE,
         LAST_CHARGES,
+        CURRENT_CHARGE,
+        EVSE_SLOTS,
+        POWER_HISTORY,
     }
 )
 

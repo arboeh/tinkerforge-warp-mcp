@@ -18,7 +18,6 @@ htmlcov/
 
 .ruff_cache/
 .mypy_cache/
-uv.lock
 
 .history/
 .DS_Store

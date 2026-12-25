@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 1.0.x   | yes       |
+| 1.1.x   | yes       |
+| 1.0.x   | no        |
 | 0.1.x   | no        |
 
 Only the latest released version receives fixes.
@@ -27,8 +28,10 @@ there is no guaranteed response time.
   (`WARP_READ_ONLY=true`) unless you need control. There is no rate limit.
 - Pass passwords as environment variables: command lines are visible to other local users.
 - Status answers contain the broker address and base topic or the charger host, the charge history
-  contains user IDs. They are sent to the AI provider of your client.
+  and the current charge contain user IDs. They are sent to the AI provider of your client.
 - Text sent by the charger in an error answer reaches the assistant: it is cut to one line of 200
   characters and marked as data, which lowers but does not remove the risk of prompt injection.
+- `uvx --from git+...` does not use `uv.lock`, so dependency versions are resolved at install time.
+  The Docker image is built from the lockfile.
 
 See the "Known limitations" in [CHANGELOG.md](CHANGELOG.md) and the README for details.

@@ -159,3 +159,28 @@ def test_invalid_transport_config_is_refused(env: dict[str, str]) -> None:
 def test_invalid_http_host_is_a_config_error(host: str) -> None:
     with pytest.raises(ConfigError, match="WARP_HTTP_HOST"):
         load_settings([], {"WARP_TRANSPORT": "http", "WARP_HTTP_HOST": host})
+
+
+@pytest.mark.parametrize("user", ["ad\nmin", "admin\x00", "a\x1b[31m"])
+def test_http_user_with_control_characters_is_rejected(user: str) -> None:
+    env = {
+        "WARP_TRANSPORT": "http",
+        "WARP_HTTP_HOST": "warp",
+        "WARP_HTTP_USER": user,
+        "WARP_HTTP_PASSWORD": "x",
+    }
+
+    with pytest.raises(ConfigError, match="WARP_HTTP_USER"):
+        load_settings([], env)
+
+
+def test_non_ascii_http_user_is_refused() -> None:
+    env = {
+        "WARP_TRANSPORT": "http",
+        "WARP_HTTP_HOST": "warp",
+        "WARP_HTTP_USER": "jürgen",
+        "WARP_HTTP_PASSWORD": "x",
+    }
+
+    with pytest.raises(ConfigError, match="WARP_HTTP_USER"):
+        load_settings([], env)

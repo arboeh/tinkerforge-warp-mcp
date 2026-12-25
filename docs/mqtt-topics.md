@@ -32,6 +32,17 @@ path, because the firmware runs commands without payload on GET.
 | `power_manager/low_level_state` | `is_3phase` (bool); debug object of the firmware, may change | verified |
 | `charge_tracker/last_charges` | `timestamp_minutes` (0 = no clock), `charge_duration` (s), `user_id`, `energy_charged` (kWh, `null` without meter record); at most 30 entries | verified (HTTP) |
 | `charge_limits/state` | `start_timestamp_ms`, `target_timestamp_ms`, `start_energy_kwh`, `target_energy_kwh` | verified |
+| `evse/slots` | list of `max_current` (mA), `active`, `clear_on_disconnect`; the index names the source | verified (MQTT, HTTP) |
+| `charge_tracker/current_charge` | `user_id` (-1 = no open charge), `timestamp_minutes`, `meter_start` (`null` without meter record) | verified (MQTT, HTTP; vehicle connected) |
+| `meters/1/history` | `offset` (ms since newest sample), `samples` (W, one per 4 min, 48 h, `null` = gap); **HTTP only** | verified (HTTP) |
+
+### Charging slots
+
+Index order of `evse/slots`, taken from the firmware source (`evse_common.h`):
+0 incoming_cable, 1 outgoing_cable, 2 shutdown_input, 3 gp_input, 4 autostart_button, 5 global,
+6 user, 7 charge_manager, 8 external (written by `set_charging_current`), 9 modbus_tcp,
+10 modbus_tcp_enable, 11 ocpp, 12 charge_limits, 13 require_meter, 14 automation, 15 eebus,
+16 p14a_enwg, 17 ove_r37. The lowest `max_current` of all active slots applies; 0 blocks charging.
 
 ## Command topics (write)
 

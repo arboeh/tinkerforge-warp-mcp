@@ -1,11 +1,12 @@
 """HTTP link against a mock transport (no wallbox needed)."""
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import AsyncIterator, Callable
 
 import httpx2
 import pytest
 
-from tinkerforge_warp_mcp import topics
+from tinkerforge_warp_mcp import http_client, topics
 from tinkerforge_warp_mcp.cache import StateCache
 from tinkerforge_warp_mcp.config import Settings
 from tinkerforge_warp_mcp.http_client import HttpLink
@@ -279,3 +280,102 @@ async def test_failed_send_logs_the_traceback(
         await make_link(cache, handler).publish(topics.EVSE_STOP_CHARGING, "null")
 
     assert any(record.exc_info for record in caplog.records)
+
+
+async def test_long_error_body_of_a_command_is_cut_off(cache: StateCache) -> None:
+    chunks = 0
+
+    async def body() -> AsyncIterator[bytes]:
+        nonlocal chunks
+        for _ in range(100):
+            chunks += 1
+            yield b"x" * 16_384
+
+    link = make_link(cache, lambda request: httpx2.Response(400, content=body()))
+
+    with pytest.raises(NotConnectedError, match="HTTP 400"):
+        await link.publish(topics.EVSE_STOP_CHARGING, "null")
+
+    assert chunks <= MAX_PAYLOAD_BYTES // 16_384 + 1
+
+
+@pytest.mark.parametrize("path", [topics.EVSE_SLOTS, topics.CURRENT_CHARGE, topics.POWER_HISTORY])
+async def test_new_state_paths_are_read_by_get(cache: StateCache, path: str) -> None:
+    seen: list[httpx2.Request] = []
+
+    await make_link(cache, recording(seen)).refresh((path,))
+
+    assert [(r.method, r.url.path) for r in seen] == [("GET", f"/{path}")]
+    assert cache.topics() == (path,)
+
+
+async def test_missing_history_path_drops_cache_and_stays_connected(cache: StateCache) -> None:
+    cache.set(topics.POWER_HISTORY, b"{}")
+    link = make_link(cache, recording([], status=404))
+
+    await link.refresh((topics.POWER_HISTORY,))
+
+    assert cache.topics() == ()
+    assert link.connected
+
+
+class _UnreadableBody(httpx2.AsyncByteStream):
+    """A 401 body that must never be read: it could be arbitrarily large."""
+
+    closed = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        raise AssertionError("401-Antwort gelesen")
+        yield b""
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+async def test_digest_challenge_body_is_never_read(cache: StateCache) -> None:
+    settings = Settings(
+        transport="http", http_host="warp.test", http_user="admin", http_password="x"
+    )
+    body = _UnreadableBody()
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if "authorization" in request.headers:
+            return httpx2.Response(200, content=b"{}")
+        challenge = 'Digest realm="warp", nonce="abc", qop="auth"'
+        headers = {"www-authenticate": challenge, "content-encoding": "gzip"}
+        return httpx2.Response(401, headers=headers, stream=body)
+
+    link = make_link(cache, handler, settings)
+
+    await link.refresh((topics.EVSE_STATE,))
+
+    assert link.connected, link.last_error
+    assert body.closed
+    assert cache.topics() == (topics.EVSE_STATE,)
+
+
+async def _never_answers(request: httpx2.Request) -> httpx2.Response:
+    await asyncio.sleep(30)
+    return httpx2.Response(200)
+
+
+async def test_stalled_read_hits_the_deadline(
+    cache: StateCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(http_client, "HTTP_DEADLINE_S", 0.05)
+    link = HttpLink(SETTINGS, cache, transport=httpx2.MockTransport(_never_answers))
+
+    await asyncio.wait_for(link.refresh((topics.EVSE_STATE,)), 5)
+
+    assert not link.connected
+    assert "Zeitüberschreitung" in str(link.last_error)
+
+
+async def test_stalled_command_hits_the_deadline(
+    cache: StateCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(http_client, "HTTP_DEADLINE_S", 0.05)
+    link = HttpLink(SETTINGS, cache, transport=httpx2.MockTransport(_never_answers))
+
+    with pytest.raises(NotConnectedError, match="Zeitüberschreitung"):
+        await asyncio.wait_for(link.publish(next(iter(topics.COMMAND_TOPICS)), "{}"), 5)

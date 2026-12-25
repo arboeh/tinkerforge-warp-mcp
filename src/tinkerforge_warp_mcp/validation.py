@@ -13,6 +13,7 @@ from .config import ABSOLUTE_MAX_CURRENT_A, MIN_CHARGE_CURRENT_A
 ALLOWED_PHASES: Final = (1, 3)
 ALLOWED_ACTIONS: Final = ("start", "stop")
 MAX_HISTORY_ENTRIES: Final = 30  # size of charge_tracker/last_charges
+MAX_HISTORY_HOURS: Final = 48
 _MILLI = 1000
 
 
@@ -54,6 +55,15 @@ def validate_action(value: object) -> str:
     """Return ``"start"`` or ``"stop"``; reject everything else."""
     if not isinstance(value, str) or value not in ALLOWED_ACTIONS:
         raise ValidationError(f"Ungültige Aktion {value!r}: erlaubt sind nur 'start' oder 'stop'.")
+    return value
+
+
+def validate_hours(value: object) -> int:
+    """Return a history span from 1 to :data:`MAX_HISTORY_HOURS` hours."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValidationError(f"Ungültige Stundenzahl {value!r}: eine ganze Zahl ist nötig.")
+    if not 1 <= value <= MAX_HISTORY_HOURS:
+        raise ValidationError(f"Stundenzahl {value} außerhalb von 1 bis {MAX_HISTORY_HOURS}.")
     return value
 
 

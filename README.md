@@ -35,6 +35,8 @@ interface.
 - 🔌 **Status** - IEC 61851 state in plain text, allowed current, phases, charge limits
 - ⚡ **Meter** - voltage, current, power per phase, total power (kW) and energy (kWh), assigned by value ID
 - 📜 **History** - the last charges (up to 30) with start, duration, kWh, user ID and a summary
+- 🔎 **Limits and current charge** - which source caps the charging current; the open charge since plug-in
+- 📈 **Power history** - the last 48 hours as average and maximum per hour (HTTP only)
 - 🎛️ **Control** - set charging current, start / stop, 1- / 3-phase switching
 - 🛡️ **Guardrails** - current is `0` or 6 A up to a configurable maximum (default 16 A, never above 32 A)
 - 🔒 **Read-only mode** - write tools are not registered at all
@@ -50,7 +52,7 @@ interface.
 ## Quick start
 
 ```bash
-uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.0.0 tinkerforge-warp-mcp
+uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0 tinkerforge-warp-mcp
 ```
 
 From a local checkout: `uv run tinkerforge-warp-mcp` or `uvx --from . tinkerforge-warp-mcp`.
@@ -85,7 +87,7 @@ claude mcp add tinkerforge-warp \
   --env WARP_TRANSPORT=http \
   --env WARP_HTTP_HOST=warp.local \
   --env WARP_READ_ONLY=true \
-  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.0.0 tinkerforge-warp-mcp
+  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0 tinkerforge-warp-mcp
 ```
 
 Add `--env WARP_HTTP_USER=... --env WARP_HTTP_PASSWORD=...` if the charger asks for a login (digest
@@ -119,7 +121,7 @@ Create `.vscode/mcp.json` (the password is asked for and not stored in the file)
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.0.0",
+        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0",
         "tinkerforge-warp-mcp"
       ],
       "env": {
@@ -149,7 +151,7 @@ claude mcp add tinkerforge-warp \
   --env WARP_MQTT_HOST=your-broker.local \
   --env WARP_BASE_TOPIC=warp2/ABC \
   --env WARP_READ_ONLY=true \
-  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.0.0 tinkerforge-warp-mcp
+  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0 tinkerforge-warp-mcp
 ```
 
 Add `--env WARP_MQTT_USER=... --env WARP_MQTT_PASSWORD=...` if your broker needs a login.
@@ -165,7 +167,7 @@ Add to `claude_desktop_config.json`:
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.0.0",
+        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0",
         "tinkerforge-warp-mcp"
       ],
       "env": {
@@ -181,7 +183,7 @@ Add to `claude_desktop_config.json`:
 ### Docker
 
 ```bash
-docker build -t tinkerforge-warp-mcp .
+docker build -t tinkerforge-warp-mcp .   # dependencies from uv.lock, base images pinned by digest
 docker run -i --rm -e WARP_MQTT_HOST=your-broker.local -e WARP_READ_ONLY=true tinkerforge-warp-mcp
 ```
 
@@ -192,6 +194,9 @@ docker run -i --rm -e WARP_MQTT_HOST=your-broker.local -e WARP_READ_ONLY=true ti
 | `get_charger_status` | tool | no | State, allowed current, phases, limits, meter summary, data age (`age_s`, also for the meter) |
 | `get_meter_details` | tool | no | Per-phase voltage / current / power, total kW, energy kWh |
 | `get_charge_history` | tool | no | `limit` 1 to 30 (default 10), newest first; `summary.count_with_energy` says how many charges the kWh sum covers |
+| `get_charging_slots` | tool | no | Active current limits (`limit_a`) and which source sets the lowest one (`limited_by`) |
+| `get_current_charge` | tool | no | Open charge since plug-in: start, duration, user ID; `running: false` if there is none |
+| `get_power_history` | tool | no | `hours` 1 to 48 (default 48): meter power as average and maximum per hour; HTTP only |
 | `set_charging_current` | tool | yes | `current_ampere`: `0` or 6 to max A |
 | `control_charging` | tool | yes | `action`: `start` or `stop` |
 | `set_phase_switching` | tool | yes | `phases`: `1` or `3` |
@@ -205,7 +210,7 @@ as destructive, so clients can ask before they run them.
 
 | Device | Status |
 | --- | --- |
-| Tinkerforge WARP3 | reading and writing tested on a WARP3 Charger Smart (firmware 2.15.0, no HTTP authentication) over MQTT and HTTP |
+| Tinkerforge WARP3 | reading and writing tested on a WARP3 Charger Smart (firmware 2.15.0, no HTTP authentication) over MQTT and HTTP (writing with 1.0.0); the three read tools new in 1.1.0 checked over MQTT and HTTP (history HTTP only) |
 | Tinkerforge WARP2 | untested |
 | Tinkerforge WARP4 | untested |
 
@@ -222,15 +227,15 @@ Topics, payloads and units: [docs/mqtt-topics.md](docs/mqtt-topics.md).
 - No TLS: over MQTT the password and commands travel in clear text. Over HTTP digest authentication
   protects the password only partly, everything else is clear text. Run it only on a trusted network.
 - Status answers contain the broker address and base topic (with the charger UID) or the charger host,
-  the charge history contains user IDs. All of it is sent to the AI provider of your client.
+  the charge history and the current charge contain user IDs. All of it is sent to the AI provider of your client.
 - Write tools have no rate limit. Use `WARP_READ_ONLY=true` unless you want them.
-- `uvx --from git+...@v1.0.0` is pinned to the release tag; without the `@v1.0.0` suffix it would run the latest commit of the default branch.
+- `uvx --from git+...@v1.1.0` is pinned to the release tag; without the `@v1.1.0` suffix it would run the latest commit of the default branch. The tag pins the code only: `uvx` does not use `uv.lock`, so dependency versions can differ (the Docker image and CI use the lockfile).
 - To report a vulnerability, see [SECURITY.md](SECURITY.md) (GitHub private vulnerability reporting).
 
 ## Development
 
 ```bash
-uv sync
+uv sync --locked
 uv run pytest --cov=tinkerforge_warp_mcp --cov-fail-under=80
 uv run ruff check . && uv run ruff format --check .
 uv run mypy src
