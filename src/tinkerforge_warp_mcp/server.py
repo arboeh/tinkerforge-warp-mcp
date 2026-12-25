@@ -1,13 +1,14 @@
 # Copyright (C) 2026 arboeh
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""FastMCP server: resources and tools on top of the cache and the MQTT link."""
+"""MCP server: resources and tools on top of the cache and the MQTT or HTTP link."""
 
 import asyncio
 import contextlib
 import json
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Annotated, Any, Literal, Protocol
 
@@ -26,8 +27,11 @@ from .parsing import (
     ParseError,
     parse_charge_history,
     parse_charge_limits,
+    parse_charging_slots,
+    parse_current_charge,
     parse_evse_state,
     parse_meter,
+    parse_power_history,
     parse_power_manager_state,
 )
 from .validation import (
@@ -36,6 +40,7 @@ from .validation import (
     effective_max_current_a,
     validate_action,
     validate_current_a,
+    validate_hours,
     validate_limit,
     validate_phases,
 )
@@ -58,6 +63,22 @@ STATUS_TOPICS = (
     topics.METERS_VALUES,
 )
 METER_TOPICS = (topics.METERS_VALUE_IDS, topics.METERS_VALUES)
+NOT_RECEIVED = (
+    "Noch keine Daten auf {topic} empfangen: Verbindung mit get_charger_status prüfen "
+    "und erneut abfragen."
+)
+NOT_SERVED = (
+    "Die Wallbox liefert {topic} nicht verwertbar: kein Zähler, ältere Firmware, zu große "
+    "Antwort oder falsche Adresse in WARP_HTTP_HOST."
+)
+UNKNOWN_LIMIT_NOTE = (
+    "Mindestens eine aktive Grenze ist unbekannt: die echte Grenze kann unter limit_a liegen."
+)
+CLOCK_TOLERANCE_S = 300
+HISTORY_NEEDS_HTTP = (
+    "Den Leistungsverlauf liefert die Wallbox nur über HTTP: "
+    "WARP_TRANSPORT=http und WARP_HTTP_HOST setzen."
+)
 METER_INCOMPLETE = (
     "Zählerdaten unvollständig: value_ids und values wurden noch nicht beide empfangen."
 )
@@ -115,6 +136,69 @@ class WarpService:
             },
             **({"note": note} if note else {}),
             "age_s": round(self._cache.age_s(entry), 1),
+        }
+
+    def get_charging_slots(self) -> dict[str, Any]:
+        result = self._envelope()
+        entry = self._cache.get(topics.EVSE_SLOTS)
+        if entry is None:
+            return self._missing(result, topics.EVSE_SLOTS)
+        try:
+            slots = parse_charging_slots(entry.payload)
+        except ParseError as err:
+            return {**result, "error": str(err)}
+        active = [slot for slot in slots if slot.active]
+        currents = [s.max_current_a for s in active if s.max_current_a is not None]
+        limit = min(currents, default=None)
+        return {
+            **result,
+            "limit_a": limit,
+            "limited_by": [
+                s.name for s in active if limit is not None and s.max_current_a == limit
+            ],
+            "active_slots": [slot.as_dict() for slot in active],
+            **({"note": UNKNOWN_LIMIT_NOTE} if len(currents) < len(active) else {}),
+            "age_s": round(self._cache.age_s(entry), 1),
+        }
+
+    def get_current_charge(self) -> dict[str, Any]:
+        result = self._envelope()
+        entry = self._cache.get(topics.CURRENT_CHARGE)
+        if entry is None:
+            return self._missing(result, topics.CURRENT_CHARGE)
+        try:
+            charge = parse_current_charge(entry.payload)
+        except ParseError as err:
+            return {**result, "error": str(err)}
+        result["age_s"] = round(self._cache.age_s(entry), 1)
+        if charge is None:
+            return {**result, "running": False}
+        duration = None
+        if charge.start_minutes is not None:
+            elapsed = datetime.now(UTC).timestamp() - charge.start_minutes * 60
+            if elapsed >= -CLOCK_TOLERANCE_S:  # further ahead: a clock is wrong
+                duration = max(0, round(elapsed))
+        return {**result, "running": True, "charge": {**charge.as_dict(), "duration_s": duration}}
+
+    def get_power_history(self, hours: object) -> dict[str, Any]:
+        span = validate_hours(hours)
+        result = self._envelope()
+        if self._settings.transport != "http":
+            return {**result, "error": HISTORY_NEEDS_HTTP}
+        entry = self._cache.get(topics.POWER_HISTORY)
+        if entry is None:
+            return self._missing(result, topics.POWER_HISTORY)
+        age_s = self._cache.age_s(entry)
+        received = datetime.now(UTC) - timedelta(seconds=age_s)
+        try:
+            history = parse_power_history(entry.payload, span, received)
+        except ParseError as err:
+            return {**result, "error": str(err)}
+        return {
+            **result,
+            "max_w": max((h.max_w for h in history if h.max_w is not None), default=None),
+            "hours": [hour.as_dict() for hour in history],
+            "age_s": round(age_s, 1),
         }
 
     def get_status(self) -> dict[str, Any]:
@@ -206,6 +290,13 @@ class WarpService:
         if self._settings.transport == "http":
             return f"zur WARP unter {self._settings.http_host} (HTTP)"
         return f"zum MQTT-Broker {self._settings.mqtt_host}:{self._settings.mqtt_port}"
+
+    def _missing(self, result: dict[str, Any], topic: str) -> dict[str, Any]:
+        """Over HTTP an answering wallbox without cached data will not send it later either."""
+        if self._settings.transport == "http" and self._link.connected:
+            rest = {key: value for key, value in result.items() if key != "hint"}
+            return {**rest, "error": NOT_SERVED.format(topic=topic)}
+        return {**result, "error": NOT_RECEIVED.format(topic=topic)}
 
     def _envelope(self) -> dict[str, Any]:
         """Connection info plus an availability hint, shared by the read tools."""
@@ -302,6 +393,7 @@ def build_server(
     )
     _register_resources(mcp, service)
     _register_read_tools(mcp, service)
+    _register_history_tool(mcp, service, settings)
     if not settings.read_only:
         _register_write_tools(mcp, service)
     return mcp
@@ -353,19 +445,19 @@ def _register_resources(mcp: McpServer, service: WarpService) -> None:
 def _register_read_tools(mcp: McpServer, service: WarpService) -> None:
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
-    @mcp.tool(annotations=read_only)
+    @mcp.tool(title="Wallbox-Status", annotations=read_only)
     async def get_charger_status() -> dict[str, Any]:
         """Charger state (IEC 61851), allowed current, phases, charge limits, meter summary."""
         await service.refresh(STATUS_TOPICS)
         return service.get_status()
 
-    @mcp.tool(annotations=read_only)
+    @mcp.tool(title="Zählerwerte", annotations=read_only)
     async def get_meter_details() -> dict[str, Any]:
         """Voltage, current and power per phase plus total power (kW) and energy (kWh)."""
         await service.refresh(METER_TOPICS)
         return service.get_meter_details()
 
-    @mcp.tool(annotations=read_only)
+    @mcp.tool(title="Ladehistorie", annotations=read_only)
     async def get_charge_history(
         limit: Annotated[
             int,
@@ -377,15 +469,46 @@ def _register_read_tools(mcp: McpServer, service: WarpService) -> None:
         with _tool_errors():
             return service.get_charge_history(limit)
 
+    @mcp.tool(title="Stromgrenzen", annotations=read_only)
+    async def get_charging_slots() -> dict[str, Any]:
+        """Active current limits of the wallbox and which source sets the lowest one."""
+        await service.refresh((topics.EVSE_SLOTS,))
+        return service.get_charging_slots()
+
+    @mcp.tool(title="Laufende Ladung", annotations=read_only)
+    async def get_current_charge() -> dict[str, Any]:
+        """Open charge since the vehicle was plugged in (start, duration, user id), if any."""
+        await service.refresh((topics.CURRENT_CHARGE,))
+        return service.get_current_charge()
+
+
+def _register_history_tool(mcp: McpServer, service: WarpService, settings: Settings) -> None:
+    @mcp.tool(
+        title="Leistungsverlauf",
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
+    )
+    async def get_power_history(
+        hours: Annotated[
+            int,
+            Field(strict=True, description="Hours back from the newest value: 1 to 48."),
+        ] = 48,
+    ) -> dict[str, Any]:
+        """Meter power of the last 48 hours as average and maximum per hour. HTTP transport only."""
+        if settings.transport == "http":
+            await service.refresh((topics.POWER_HISTORY,))
+        with _tool_errors():
+            return service.get_power_history(hours)
+
 
 def _register_write_tools(mcp: McpServer, service: WarpService) -> None:
     @mcp.tool(
+        title="Ladestrom setzen",
         annotations=ToolAnnotations(
             read_only_hint=False,
             destructive_hint=True,
             idempotent_hint=True,
             open_world_hint=False,
-        )
+        ),
     )
     async def set_charging_current(
         current_ampere: Annotated[
@@ -403,12 +526,13 @@ def _register_write_tools(mcp: McpServer, service: WarpService) -> None:
             return await service.set_charging_current(current_ampere)
 
     @mcp.tool(
+        title="Ladung starten oder stoppen",
         annotations=ToolAnnotations(
             read_only_hint=False,
             destructive_hint=True,
             idempotent_hint=False,
             open_world_hint=False,
-        )
+        ),
     )
     async def control_charging(action: Literal["start", "stop"]) -> dict[str, Any]:
         """Start or stop a charging session."""
@@ -416,9 +540,10 @@ def _register_write_tools(mcp: McpServer, service: WarpService) -> None:
             return await service.control_charging(action)
 
     @mcp.tool(
+        title="Phasen umschalten",
         annotations=ToolAnnotations(
             read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
-        )
+        ),
     )
     async def set_phase_switching(
         phases: Annotated[

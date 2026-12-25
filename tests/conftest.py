@@ -84,3 +84,25 @@ def filled_cache(cache: StateCache) -> StateCache:
         ),
     )
     return cache
+
+
+def slots_payload(**limits: tuple[int, bool]) -> bytes:
+    """18 slots as a WARP3 sends them; override by ``s<index>=(mA, active)``."""
+    slots = [(32000, False)] * 18
+    for key, value in limits.items():
+        slots[int(key[1:])] = value
+    return payload(
+        [{"max_current": mA, "active": on, "clear_on_disconnect": False} for mA, on in slots]
+    )
+
+
+#: Real shape of ``charge_tracker/current_charge``: vehicle connected, wallbox without meter.
+CURRENT_CHARGE = {
+    "user_id": 0,
+    "meter_start": None,
+    "evse_uptime_start": 165035735,
+    "timestamp_minutes": 29969985,
+    "authorization_type": 0,
+    "authorization_info": None,
+    "charger_name": "2itW",
+}

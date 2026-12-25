@@ -136,3 +136,73 @@ class ChargeSession:
             "energy_kwh": self.energy_kwh,
             "user_id": self.user_id,
         }
+
+
+#: Charging slots of the WARP firmware by index (``CHARGING_SLOT_*`` in ``evse_common.h``).
+SLOT_NAMES: Final = (
+    "incoming_cable",
+    "outgoing_cable",
+    "shutdown_input",
+    "gp_input",
+    "autostart_button",
+    "global",
+    "user",
+    "charge_manager",
+    "external",
+    "modbus_tcp",
+    "modbus_tcp_enable",
+    "ocpp",
+    "charge_limits",
+    "require_meter",
+    "automation",
+    "eebus",
+    "p14a_enwg",
+    "ove_r37",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ChargingSlot:
+    """One entry of ``evse/slots``: a current limit and whether it applies."""
+
+    name: str
+    max_current_a: float | None
+    active: bool
+    clear_on_disconnect: bool | None
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "name": self.name,
+            "max_current_a": self.max_current_a,
+            "clear_on_disconnect": self.clear_on_disconnect,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentCharge:
+    """The open charge from ``charge_tracker/current_charge`` (without the NFC tag)."""
+
+    start: str | None
+    start_minutes: int | None
+    user_id: int
+    meter_start_kwh: float | None
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "start": self.start,
+            "user_id": self.user_id,
+            "meter_start_kwh": self.meter_start_kwh,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class PowerHour:
+    """Power over up to one hour of history samples."""
+
+    end: str
+    avg_w: int | None
+    max_w: int | None
+    samples: int
+
+    def as_dict(self) -> dict[str, object]:
+        return {"end": self.end, "avg_w": self.avg_w, "max_w": self.max_w, "samples": self.samples}

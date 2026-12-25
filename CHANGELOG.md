@@ -5,6 +5,40 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-25
+
+### Added
+
+- Tool `get_charging_slots`: active current limits and which source sets the lowest one
+- Tool `get_current_charge`: the open charge since plug-in (start, duration, user ID), or
+  `running: false`
+- Tool `get_power_history`: meter power of the last 48 hours as average and maximum per hour
+  (HTTP transport only)
+- Titles for all tools
+
+### Changed
+
+- Over HTTP, data a reachable charger does not serve is reported as such instead of "not yet
+  received"
+- `WARP_HTTP_USER` must be printable ASCII; other values are rejected at start
+- `uv.lock` is committed; CI and the Docker build install from it
+
+### Security
+
+- The answer to an HTTP command is limited to 64 KiB, like all other answers
+- Every HTTP request has a 15 s overall deadline
+- The body of a 401 answer is discarded unread (digest login), so a compressed reply cannot fill
+  the memory
+- Implausible values in the new payloads are rejected or left out
+- Docker base images are pinned by digest, the build backend and the uv version in CI by version
+
+### Known limitations
+
+- No TLS: use only on a trusted network
+- Write tools are enabled by default and have no rate limit
+- `uvx --from git+...` does not use `uv.lock`: the tag pins the code, not the dependency versions
+- A `"` or `\` in `WARP_HTTP_USER` makes the digest login fail
+
 ## [1.0.0] - 2026-12-25
 
 ### Added

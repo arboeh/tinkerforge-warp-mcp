@@ -35,6 +35,8 @@ dieselbe Schnittstelle.
 - 🔌 **Status** - IEC-61851-Zustand im Klartext, erlaubter Strom, Phasen, Ladelimits
 - ⚡ **Zähler** - Spannung, Strom, Leistung je Phase, Gesamtleistung (kW) und Energie (kWh), Zuordnung per Wert-ID
 - 📜 **Historie** - die letzten Ladungen (bis 30) mit Start, Dauer, kWh, Benutzer-ID und Summe
+- 🔎 **Grenzen und laufende Ladung** - welche Quelle den Ladestrom deckelt; die offene Ladung seit dem Anstecken
+- 📈 **Leistungsverlauf** - die letzten 48 Stunden als Mittel und Maximum je Stunde (nur HTTP)
 - 🎛️ **Steuerung** - Ladestrom setzen, Start / Stopp, Umschalten 1- / 3-phasig
 - 🛡️ **Schutzgeländer** - Strom ist `0` oder 6 A bis zu einem einstellbaren Maximum (Standard 16 A, nie über 32 A)
 - 🔒 **Nur-Lesen-Modus** - schreibende Tools werden gar nicht registriert
@@ -50,7 +52,7 @@ dieselbe Schnittstelle.
 ## Schnellstart
 
 ```bash
-uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.0.0 tinkerforge-warp-mcp
+uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0 tinkerforge-warp-mcp
 ```
 
 Aus einem lokalen Checkout: `uv run tinkerforge-warp-mcp` oder `uvx --from . tinkerforge-warp-mcp`.
@@ -85,7 +87,7 @@ claude mcp add tinkerforge-warp \
   --env WARP_TRANSPORT=http \
   --env WARP_HTTP_HOST=warp.local \
   --env WARP_READ_ONLY=true \
-  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.0.0 tinkerforge-warp-mcp
+  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0 tinkerforge-warp-mcp
 ```
 
 Verlangt die Wallbox eine Anmeldung (Digest), kommen `--env WARP_HTTP_USER=... --env
@@ -119,7 +121,7 @@ WARP_HTTP_PASSWORD=...` dazu. Die `env`-Blöcke der Client-Beispiele unten nehme
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.0.0",
+        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0",
         "tinkerforge-warp-mcp"
       ],
       "env": {
@@ -149,7 +151,7 @@ claude mcp add tinkerforge-warp \
   --env WARP_MQTT_HOST=your-broker.local \
   --env WARP_BASE_TOPIC=warp2/ABC \
   --env WARP_READ_ONLY=true \
-  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.0.0 tinkerforge-warp-mcp
+  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0 tinkerforge-warp-mcp
 ```
 
 Braucht der Broker einen Login, kommen `--env WARP_MQTT_USER=... --env WARP_MQTT_PASSWORD=...` dazu.
@@ -165,7 +167,7 @@ In `claude_desktop_config.json` eintragen:
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.0.0",
+        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0",
         "tinkerforge-warp-mcp"
       ],
       "env": {
@@ -181,7 +183,7 @@ In `claude_desktop_config.json` eintragen:
 ### Docker
 
 ```bash
-docker build -t tinkerforge-warp-mcp .
+docker build -t tinkerforge-warp-mcp .   # Abhängigkeiten aus uv.lock, Basis-Images per Digest gepinnt
 docker run -i --rm -e WARP_MQTT_HOST=your-broker.local -e WARP_READ_ONLY=true tinkerforge-warp-mcp
 ```
 
@@ -192,6 +194,9 @@ docker run -i --rm -e WARP_MQTT_HOST=your-broker.local -e WARP_READ_ONLY=true ti
 | `get_charger_status` | Tool | nein | Zustand, erlaubter Strom, Phasen, Limits, Zählerübersicht, Datenalter (`age_s`, auch beim Zähler) |
 | `get_meter_details` | Tool | nein | Spannung / Strom / Leistung je Phase, Gesamt-kW, Energie kWh |
 | `get_charge_history` | Tool | nein | `limit` 1 bis 30 (Standard 10), neueste zuerst; `summary.count_with_energy` sagt, wie viele Ladungen die kWh-Summe abdeckt |
+| `get_charging_slots` | Tool | nein | Aktive Stromgrenzen (`limit_a`) und welche Quelle die niedrigste setzt (`limited_by`) |
+| `get_current_charge` | Tool | nein | Offene Ladung seit dem Anstecken: Start, Dauer, Benutzer-ID; `running: false`, wenn es keine gibt |
+| `get_power_history` | Tool | nein | `hours` 1 bis 48 (Standard 48): Zählerleistung als Mittel und Maximum je Stunde; nur HTTP |
 | `set_charging_current` | Tool | ja | `current_ampere`: `0` oder 6 bis Maximum A |
 | `control_charging` | Tool | ja | `action`: `start` oder `stop` |
 | `set_phase_switching` | Tool | ja | `phases`: `1` oder `3` |
@@ -205,7 +210,7 @@ markiert, damit Clients vor der Ausführung fragen können.
 
 | Gerät | Status |
 | --- | --- |
-| Tinkerforge WARP3 | Lesen und Schreiben an einer WARP3 Charger Smart (Firmware 2.15.0, ohne HTTP-Anmeldung) über MQTT und HTTP getestet |
+| Tinkerforge WARP3 | Lesen und Schreiben an einer WARP3 Charger Smart (Firmware 2.15.0, ohne HTTP-Anmeldung) über MQTT und HTTP getestet (Schreiben mit 1.0.0); die drei neuen Lese-Tools aus 1.1.0 über MQTT und HTTP geprüft (Verlauf nur HTTP) |
 | Tinkerforge WARP2 | ungetestet |
 | Tinkerforge WARP4 | ungetestet |
 
@@ -222,15 +227,15 @@ Topics, Payloads und Einheiten: [docs/mqtt-topics.md](docs/mqtt-topics.md) (engl
 - Kein TLS: über MQTT laufen Passwort und Befehle im Klartext. Über HTTP schützt die Digest-Anmeldung das
   Passwort nur begrenzt, alles andere ist Klartext. Nur in einem vertrauenswürdigen Netz betreiben.
 - Statusantworten enthalten Broker-Adresse und Basis-Topic (mit WARP-UID) oder den Wallbox-Host, die
-  Ladehistorie enthält Benutzer-IDs. Alles geht über den Client an den KI-Anbieter.
+  Ladehistorie und die laufende Ladung enthalten Benutzer-IDs. Alles geht über den Client an den KI-Anbieter.
 - Schreibende Tools haben kein Rate-Limit. Ohne Bedarf `WARP_READ_ONLY=true` setzen.
-- `uvx --from git+...@v1.0.0` ist auf den Release-Tag gepinnt; ohne den Zusatz `@v1.0.0` startet es den neuesten Commit des Standard-Branches.
+- `uvx --from git+...@v1.1.0` ist auf den Release-Tag gepinnt; ohne den Zusatz `@v1.1.0` startet es den neuesten Commit des Standard-Branches. Der Tag pinnt nur den Code: `uvx` nutzt `uv.lock` nicht, die Versionen der Abhängigkeiten können abweichen (Docker-Image und CI nutzen das Lockfile).
 - Sicherheitslücken melden: siehe [SECURITY.md](SECURITY.md) (privates Melden über GitHub).
 
 ## Entwicklung
 
 ```bash
-uv sync
+uv sync --locked
 uv run pytest --cov=tinkerforge_warp_mcp --cov-fail-under=80
 uv run ruff check . && uv run ruff format --check .
 uv run mypy src

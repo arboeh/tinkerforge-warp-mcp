@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 
 import aiomqtt
 import pytest
@@ -20,9 +21,16 @@ from tinkerforge_warp_mcp.mqtt_client import (
 from tinkerforge_warp_mcp.server import WarpService, build_server, create_server
 from tinkerforge_warp_mcp.validation import ValidationError
 
-from .conftest import FakeLink, payload
+from .conftest import CURRENT_CHARGE, FakeLink, payload, slots_payload
 
-READ_TOOLS = {"get_charger_status", "get_meter_details", "get_charge_history"}
+READ_TOOLS = {
+    "get_charger_status",
+    "get_meter_details",
+    "get_charge_history",
+    "get_charging_slots",
+    "get_current_charge",
+    "get_power_history",
+}
 WRITE_TOOLS = {"set_charging_current", "control_charging", "set_phase_switching"}
 
 
@@ -553,3 +561,151 @@ def test_history_summary_marks_partial_totals(
 
     assert result["summary"]["count_with_energy"] == (1 if partial else 2)
     assert ("note" in result) is partial
+
+
+# --- 1.1 read values ---------------------------------------------------------
+def test_charging_slots_name_the_limiting_source(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    cache.set(topics.EVSE_SLOTS, slots_payload(s0=(16000, True), s8=(0, True), s9=(6000, False)))
+
+    result = make_service(settings, cache, link).get_charging_slots()
+
+    assert result["limit_a"] == 0.0
+    assert result["limited_by"] == ["external"]
+    assert [s["name"] for s in result["active_slots"]] == ["incoming_cable", "external"]
+
+
+def test_charging_slots_without_data_names_next_step(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    result = make_service(settings, cache, link).get_charging_slots()
+
+    assert "erneut" in result["error"]
+
+
+def test_current_charge_running_and_idle(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    service = make_service(settings, cache, link)
+    cache.set(topics.CURRENT_CHARGE, payload(CURRENT_CHARGE))
+
+    running = service.get_current_charge()
+    cache.set(topics.CURRENT_CHARGE, payload({**CURRENT_CHARGE, "user_id": -1}))
+    idle = service.get_current_charge()
+
+    assert running["running"] is True
+    assert running["charge"]["user_id"] == 0
+    assert running["charge"]["duration_s"] > 0
+    assert idle["running"] is False
+    assert "charge" not in idle
+
+
+def test_power_history_over_mqtt_explains_http(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    result = make_service(settings, cache, link).get_power_history(48)
+
+    assert "WARP_TRANSPORT=http" in result["error"]
+
+
+def test_power_history_over_http(cache: StateCache, link: FakeLink) -> None:
+    http = Settings(transport="http", http_host="warp.test")
+    cache.set(topics.POWER_HISTORY, payload({"offset": 0, "samples": [1000] * 15 + [2000] * 15}))
+
+    result = make_service(http, cache, link).get_power_history(48)
+
+    assert result["max_w"] == 2000
+    assert [h["avg_w"] for h in result["hours"]] == [1000, 2000]
+
+
+@pytest.mark.parametrize("hours", [0, 49, 1.5, True])
+def test_power_history_rejects_bad_hours(
+    settings: Settings, cache: StateCache, link: FakeLink, hours: object
+) -> None:
+    with pytest.raises(ValidationError):
+        make_service(settings, cache, link).get_power_history(hours)
+
+
+async def test_every_tool_has_a_title(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    tools = await build_server(settings, cache, link).list_tools()
+
+    assert all(tool.title for tool in tools)
+
+
+async def test_new_read_tools_through_server(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    server = build_server(settings, cache, link)
+
+    async with Client(server) as client:
+        for name in ("get_charging_slots", "get_current_charge", "get_power_history"):
+            assert not (await client.call_tool(name, {})).is_error
+
+    assert (topics.EVSE_SLOTS,) in link.refreshed
+    assert (topics.CURRENT_CHARGE,) in link.refreshed
+    assert (topics.POWER_HISTORY,) not in link.refreshed  # MQTT never has it
+
+
+# --- hostile or missing device data ------------------------------------------
+def test_slots_with_unknown_active_limit_carry_a_note(
+    settings: Settings, cache: StateCache, link: FakeLink
+) -> None:
+    cache.set(
+        topics.EVSE_SLOTS,
+        payload([{"max_current": None, "active": True}, {"max_current": 16000, "active": True}]),
+    )
+
+    result = make_service(settings, cache, link).get_charging_slots()
+
+    assert result["limit_a"] == 16.0
+    assert "unbekannt" in result["note"]
+
+
+@pytest.mark.parametrize("minutes", [1e307, int(time.time() // 60) + 60])
+def test_current_charge_with_impossible_start_has_no_duration(
+    settings: Settings, cache: StateCache, link: FakeLink, minutes: float
+) -> None:
+    cache.set(topics.CURRENT_CHARGE, payload({**CURRENT_CHARGE, "timestamp_minutes": minutes}))
+
+    result = make_service(settings, cache, link).get_current_charge()
+
+    assert result["running"] is True
+    assert result["charge"]["duration_s"] is None
+
+
+@pytest.mark.parametrize("tool", ["get_charging_slots", "get_current_charge", "get_power_history"])
+def test_path_not_served_over_http_is_named(cache: StateCache, link: FakeLink, tool: str) -> None:
+    service = make_service(Settings(transport="http", http_host="warp.test"), cache, link)
+    args = (48,) if tool == "get_power_history" else ()
+
+    result = getattr(service, tool)(*args)
+
+    assert "liefert" in result["error"]
+    assert "erneut" not in result["error"]
+    assert "hint" not in result
+
+
+@pytest.mark.parametrize(
+    ("tool", "topic", "raw"),
+    [
+        ("get_current_charge", topics.CURRENT_CHARGE, payload(CURRENT_CHARGE)),
+        ("get_power_history", topics.POWER_HISTORY, payload({"offset": 0, "samples": [1]})),
+    ],
+)
+def test_cached_values_without_connection_are_marked(
+    cache: StateCache, tool: str, topic: str, raw: bytes
+) -> None:
+    cache.set(topic, raw)
+    service = make_service(
+        Settings(transport="http", http_host="warp.test"), cache, FakeLink(connected=False)
+    )
+    args = (48,) if tool == "get_power_history" else ()
+
+    result = getattr(service, tool)(*args)
+
+    assert result["connection"]["connected"] is False
+    assert "veraltet" in result["hint"]
+    assert "age_s" in result
