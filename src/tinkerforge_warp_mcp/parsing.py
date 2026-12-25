@@ -11,15 +11,22 @@ from __future__ import annotations
 
 import json
 import math
+from datetime import UTC, datetime
 
 from . import topics
-from .models import ChargeLimits, EvseState, MeterSnapshot, PowerManagerState, Triple
+from .models import ChargeLimits, ChargeSession, EvseState, MeterSnapshot, PowerManagerState, Triple
 
 _MILLI = 1000
 
 
 class ParseError(ValueError):
     """Raised when a payload cannot be interpreted."""
+
+
+def printable(text: str, max_chars: int) -> str:
+    """One printable line of at most ``max_chars``: for text that a device controls."""
+    cleaned = "".join(char if char.isprintable() or char.isspace() else "" for char in text)
+    return " ".join(cleaned.split())[:max_chars]
 
 
 def load_json(payload: bytes) -> object:
@@ -41,9 +48,16 @@ def parse_evse_state(payload: bytes) -> EvseState:
     )
 
 
-def parse_power_manager_state(payload: bytes) -> PowerManagerState:
+def parse_power_manager_state(payload: bytes, low_level: bytes | None = None) -> PowerManagerState:
+    """``is_3phase`` comes from the low level state; older firmware had it in the state."""
     data = _object(payload, topics.POWER_MANAGER_STATE)
     is_3phase = data.get("is_3phase")
+    if low_level is not None:
+        try:
+            details = _object(low_level, topics.POWER_MANAGER_LOW_LEVEL_STATE)
+        except ParseError:
+            details = {}
+        is_3phase = details.get("is_3phase", is_3phase)
     return PowerManagerState(
         is_3phase=is_3phase if isinstance(is_3phase, bool) else None,
         external_control=_integer(data.get("external_control")),
@@ -75,15 +89,48 @@ def parse_meter(value_ids_payload: bytes, values_payload: bytes) -> MeterSnapsho
     for raw_id, raw_value in zip(ids, values, strict=True):
         value_id = _integer(raw_id)
         if value_id is None:
-            raise ParseError(f"Zählerdaten unvollständig: ungültige value_id {raw_id!r}.")
+            raise ParseError(
+                f"Zählerdaten unvollständig: ungültige value_id {printable(repr(raw_id), 40)}."
+            )
         by_id[value_id] = _number(raw_value)
+    energy_total_kwh = by_id.get(topics.METER_ENERGY_TOTAL_ID)
+    if energy_total_kwh is None:  # missing or null
+        energy_total_kwh = by_id.get(topics.METER_ENERGY_IMPORT_ID)
     return MeterSnapshot(
         voltage_v=_triple(by_id, topics.METER_VOLTAGE_IDS),
         current_a=_triple(by_id, topics.METER_CURRENT_IDS),
         power_w=_triple(by_id, topics.METER_POWER_IDS),
         power_total_w=by_id.get(topics.METER_POWER_TOTAL_ID),
-        energy_total_kwh=by_id.get(topics.METER_ENERGY_TOTAL_ID),
+        energy_total_kwh=energy_total_kwh,
     )
+
+
+def parse_charge_history(payload: bytes, limit: int) -> tuple[ChargeSession, ...]:
+    """Newest ``limit`` charges; the firmware appends, so the list is read backwards."""
+    data = load_json(payload)
+    if not isinstance(data, list):
+        raise ParseError(f"Unerwartetes Format auf {topics.LAST_CHARGES}: Liste erwartet.")
+    entries = [entry for entry in reversed(data) if isinstance(entry, dict)]
+    return tuple(_charge_session(entry) for entry in entries[:limit])
+
+
+def _charge_session(entry: dict[str, object]) -> ChargeSession:
+    return ChargeSession(
+        start=_iso_from_minutes(_integer(entry.get("timestamp_minutes"))),
+        duration_s=_integer(entry.get("charge_duration")),
+        energy_kwh=_number(entry.get("energy_charged")),
+        user_id=_integer(entry.get("user_id")),
+    )
+
+
+def _iso_from_minutes(minutes: int | None) -> str | None:
+    """Unix minutes as local ISO 8601; 0 means the wallbox had no clock."""
+    if not minutes or minutes < 0:
+        return None
+    try:
+        return datetime.fromtimestamp(minutes * 60, tz=UTC).astimezone().isoformat()
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _triple(by_id: dict[int, float | None], ids: tuple[int, int, int]) -> Triple:

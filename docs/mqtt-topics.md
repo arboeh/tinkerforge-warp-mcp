@@ -4,14 +4,21 @@ All topics are relative to the base topic (`WARP_BASE_TOPIC`, default `warp`). A
 publishes below its configured MQTT prefix, for example `warp2/<uid>`; set the whole prefix as
 base topic. The server subscribes to `<base>/#`.
 
-Messages above 64 KiB are discarded and not cached. Messages on the command topics below are not
-cached either.
+Only the state topics below are cached, up to 64 KiB per message; everything else is ignored.
 
 **Status column**
 
 - **verified**: confirmed on a real WARP3 by the author (earlier Home Assistant setup);
   `evse/*` and `power_manager/*` topics are also used by [warp3-charger](https://github.com/holzwerkstatt/warp3-charger)
-- **unverified**: taken from the WARP API documentation, never exercised on hardware by this project
+
+Read paths were checked over HTTP, and all four command topics over MQTT and HTTP, on a WARP3
+Charger Smart, firmware 2.15.0, without authentication.
+
+## HTTP
+
+With `WARP_TRANSPORT=http` the same suffixes are paths below `http://<WARP_HTTP_HOST>/`. State
+paths are read with GET, commands are sent with POST. The server never sends GET to a command
+path, because the firmware runs commands without payload on GET.
 
 ## State topics (read)
 
@@ -21,20 +28,22 @@ cached either.
 | `evse/external_current` | `current` (mA), not evaluated yet | verified |
 | `meters/1/value_ids` | JSON list of meter value IDs | verified |
 | `meters/1/values` | JSON list, same order and length as `value_ids` | verified |
-| `power_manager/state` | `is_3phase` (bool), `external_control`, `config_error_flags` | `is_3phase` unverified, rest verified |
+| `power_manager/state` | `external_control`, `config_error_flags` | verified |
+| `power_manager/low_level_state` | `is_3phase` (bool); debug object of the firmware, may change | verified |
+| `charge_tracker/last_charges` | `timestamp_minutes` (0 = no clock), `charge_duration` (s), `user_id`, `energy_charged` (kWh, `null` without meter record); at most 30 entries | verified (HTTP) |
 | `charge_limits/state` | `start_timestamp_ms`, `target_timestamp_ms`, `start_energy_kwh`, `target_energy_kwh` | verified |
 
 ## Command topics (write)
 
 | Suffix | Payload | Tool | Status |
 | --- | --- | --- | --- |
-| `evse/set_external_current` | `{"current": <mA>}` | `set_charging_current` | verified |
+| `evse/external_current_update` | `{"current": <mA>}` | `set_charging_current` | verified |
 | `evse/start_charging` | `null` | `control_charging` (`start`) | verified |
 | `evse/stop_charging` | `null` | `control_charging` (`stop`) | verified |
-| `power_manager/external_control_update` | `{"phases_wanted": 1 \| 3}` | `set_phase_switching` | **unverified** |
+| `power_manager/external_control_update` | `{"phases_wanted": 1 \| 3}` | `set_phase_switching` | verified |
 
-The phase topic and payload come from the WARP API documentation and were never written on hardware; test it against your charger before relying on it. The tool answer and
-description carry the same warning.
+`set_phase_switching` needs a power manager that allows external control; check the result in
+`power_manager.phases_active`.
 
 ## Units
 
@@ -43,7 +52,7 @@ description carry the same warning.
 | allowed charging current | mA | A (`/ 1000`) |
 | external current command | mA | tool argument in A, sent as mA (`round(A * 1000)`) |
 | total power (value ID 74) | W | W and kW (`/ 1000`) |
-| total energy (value ID 213) | kWh | kWh |
+| total energy (value ID 213, else 209) | kWh | kWh |
 | voltage / current / power per phase | V / A / W | unchanged |
 
 ## IEC 61851 states (`evse/state.iec61851_state`)
@@ -72,6 +81,8 @@ missing ID is reported as `null`.
 | 39 / 48 / 57 | power L1 / L2 / L3 (W) |
 | 74 | total power (W) |
 | 213 | total energy (kWh) |
+| 209 | imported energy (kWh), used when 213 is missing |
+| 211 | exported energy (kWh), not evaluated |
 
 If `value_ids` and `values` differ in length, or one of them has not arrived yet, the tools answer
 "Zählerdaten unvollständig" instead of guessing.

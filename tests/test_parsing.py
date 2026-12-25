@@ -5,6 +5,7 @@ import pytest
 from tinkerforge_warp_mcp.models import iec_label
 from tinkerforge_warp_mcp.parsing import (
     ParseError,
+    parse_charge_history,
     parse_charge_limits,
     parse_evse_state,
     parse_meter,
@@ -170,3 +171,87 @@ def test_deeply_nested_json_raises_parse_error() -> None:
 def test_integer_over_python_digit_limit_raises_parse_error() -> None:
     with pytest.raises(ParseError):
         parse_evse_state(b'{"allowed_charging_current": ' + b"9" * 5000 + b"}")
+
+
+# --- charge history ----------------------------------------------------------
+def _charge(minutes: int, kwh: float | None, seconds: int = 600, user: int = 0) -> dict:
+    return {
+        "timestamp_minutes": minutes,
+        "charge_duration": seconds,
+        "user_id": user,
+        "energy_charged": kwh,
+    }
+
+
+def test_history_is_newest_first_and_limited() -> None:
+    raw = json.dumps([_charge(1000, 1.0), _charge(2000, 2.0), _charge(3000, 3.0)]).encode()
+
+    history = parse_charge_history(raw, 2)
+
+    assert [session.energy_kwh for session in history] == [3.0, 2.0]
+
+
+def test_history_start_is_iso_time_or_none_without_clock() -> None:
+    raw = json.dumps([_charge(0, 1.0), _charge(28_000_000, 2.0)]).encode()
+
+    newest, oldest = parse_charge_history(raw, 10)
+
+    assert newest.start is not None
+    assert newest.start.startswith("2023-03-")
+    assert oldest.start is None
+
+
+def test_history_keeps_broken_entries_as_none() -> None:
+    raw = json.dumps([_charge(1000, None), "junk"]).encode()
+
+    history = parse_charge_history(raw, 10)
+
+    assert len(history) == 1
+    assert history[0].energy_kwh is None
+
+
+def test_history_rejects_non_list() -> None:
+    with pytest.raises(ParseError):
+        parse_charge_history(b"{}", 10)
+
+
+# --- facts read from a real WARP3 (firmware 2.15.0) --------------------------
+def test_energy_falls_back_to_import_counter_209() -> None:
+    meter = parse_meter(payload([74, 209, 211]), payload([0.0, 994.29, 0.19]))
+
+    assert meter.energy_total_kwh == 994.29
+
+
+def test_energy_id_213_keeps_priority() -> None:
+    meter = parse_meter(payload([209, 213]), payload([1.0, 2.0]))
+
+    assert meter.energy_total_kwh == 2.0
+
+
+def test_phases_come_from_low_level_state() -> None:
+    state = parse_power_manager_state(
+        payload({"config_error_flags": 0, "external_control": 0}),
+        payload({"is_3phase": True}),
+    )
+
+    assert state.is_3phase is True
+
+
+def test_broken_low_level_state_only_loses_the_phases() -> None:
+    state = parse_power_manager_state(payload({"external_control": 0}), b"junk")
+
+    assert (state.is_3phase, state.external_control) == (None, 0)
+
+
+def test_energy_total_falls_back_when_primary_value_is_null() -> None:
+    meter = parse_meter(b"[213, 209]", b"[null, 994.5]")
+
+    assert meter.energy_total_kwh == 994.5
+
+
+def test_invalid_value_id_is_not_echoed_in_full() -> None:
+    with pytest.raises(ParseError) as caught:
+        parse_meter(payload(["A\n" + "x" * 5000]), payload([1.0]))
+
+    assert len(str(caught.value)) < 150
+    assert str(caught.value).isprintable()

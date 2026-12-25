@@ -8,11 +8,15 @@ from __future__ import annotations
 import argparse
 import math
 import os
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final, Literal, cast, get_args
 
+import httpx2
+
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+Transport = Literal["mqtt", "http"]
 
 DEFAULT_HOST: Final = "localhost"
 DEFAULT_PORT: Final = 1883
@@ -25,6 +29,7 @@ MIN_CHARGE_CURRENT_A: Final = 6.0
 #: Hard ceiling for any configured or requested current in ampere.
 ABSOLUTE_MAX_CURRENT_A: Final = 32.0
 
+_HOST_PATTERN: Final = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:\d{1,5})?")
 _TRUE_VALUES: Final = frozenset({"1", "true", "yes", "on"})
 _FALSE_VALUES: Final = frozenset({"0", "false", "no", "off"})
 
@@ -45,6 +50,10 @@ class Settings:
     read_only: bool = False
     max_current_a: float = DEFAULT_MAX_CURRENT_A
     log_level: LogLevel = "INFO"
+    transport: Transport = "mqtt"
+    http_host: str | None = None
+    http_user: str | None = None
+    http_password: str | None = field(default=None, repr=False)
 
 
 def load_settings(
@@ -65,7 +74,21 @@ def load_settings(
     if not host:
         raise ConfigError("WARP_MQTT_HOST darf nicht leer sein.")
 
+    transport = _parse_transport(pick(args.transport, "WARP_TRANSPORT"))
+    http_host = _parse_http_host(pick(args.http_host, "WARP_HTTP_HOST"))
+    http_user = pick(args.http_user, "WARP_HTTP_USER")
+    http_password = pick(args.http_password, "WARP_HTTP_PASSWORD")
+    if transport == "http":
+        if http_host is None:
+            raise ConfigError("WARP_TRANSPORT=http braucht WARP_HTTP_HOST.")
+        if (http_user is None) != (http_password is None):
+            raise ConfigError("WARP_HTTP_USER und WARP_HTTP_PASSWORD nur gemeinsam setzen.")
+
     return Settings(
+        transport=transport,
+        http_host=http_host,
+        http_user=http_user,
+        http_password=http_password,
         mqtt_host=host,
         mqtt_port=_parse_port(pick(args.mqtt_port, "WARP_MQTT_PORT")),
         mqtt_user=pick(args.mqtt_user, "WARP_MQTT_USER"),
@@ -80,8 +103,15 @@ def load_settings(
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="tinkerforge-warp-mcp",
-        description="MCP server (stdio) for the Tinkerforge WARP wallbox over MQTT. "
+        description="MCP server (stdio) for the Tinkerforge WARP wallbox over MQTT or HTTP. "
         "Every option can also be set via the environment variable named in brackets.",
+    )
+    parser.add_argument("--transport", help="mqtt (default) or http [WARP_TRANSPORT]")
+    parser.add_argument("--http-host", help="Wallbox host[:port] for http [WARP_HTTP_HOST]")
+    parser.add_argument("--http-user", help="Wallbox user for http [WARP_HTTP_USER]")
+    parser.add_argument(
+        "--http-password",
+        help="Wallbox password [WARP_HTTP_PASSWORD]; prefer the environment variable",
     )
     parser.add_argument("--mqtt-host", help="MQTT broker host [WARP_MQTT_HOST]")
     parser.add_argument("--mqtt-port", help="MQTT broker port [WARP_MQTT_PORT]")
@@ -109,6 +139,31 @@ def _build_parser() -> argparse.ArgumentParser:
         "--log-level", help="DEBUG, INFO, WARNING, ERROR or CRITICAL [WARP_LOG_LEVEL]"
     )
     return parser
+
+
+def _parse_transport(raw: str | None) -> Transport:
+    value = (raw or "mqtt").strip().lower()
+    if value not in get_args(Transport):
+        raise ConfigError(f"WARP_TRANSPORT ist mqtt oder http, nicht {raw!r}.")
+    return cast(Transport, value)
+
+
+def _parse_http_host(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    host = raw.strip()
+    invalid = ConfigError("WARP_HTTP_HOST ist nur host oder host:port, ohne http:// und Pfad.")
+    match = _HOST_PATTERN.fullmatch(host)
+    if not match:
+        raise invalid
+    port = match.group(2)
+    if port and not 1 <= int(port[1:]) <= 65535:
+        raise invalid
+    try:
+        httpx2.URL(f"http://{host}")
+    except httpx2.InvalidURL as err:
+        raise invalid from err
+    return host
 
 
 def _parse_port(raw: str | None) -> int:

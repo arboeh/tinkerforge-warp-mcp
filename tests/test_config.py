@@ -107,3 +107,55 @@ def test_password_is_not_part_of_repr() -> None:
     settings = load_settings([], {"WARP_MQTT_PASSWORD": "s3cret"})
 
     assert "s3cret" not in repr(settings)
+
+
+# --- transport ---------------------------------------------------------------
+def test_default_transport_is_mqtt() -> None:
+    assert load_settings([], {}).transport == "mqtt"
+
+
+def test_http_transport_from_environment() -> None:
+    settings = load_settings(
+        [],
+        {
+            "WARP_TRANSPORT": "http",
+            "WARP_HTTP_HOST": "warp3.local",
+            "WARP_HTTP_USER": "admin",
+            "WARP_HTTP_PASSWORD": "secret",
+        },
+    )
+
+    assert (settings.transport, settings.http_host) == ("http", "warp3.local")
+    assert settings.http_password == "secret"
+    assert "secret" not in repr(settings)
+
+
+def test_cli_overrides_http_host() -> None:
+    settings = load_settings(
+        ["--transport", "http", "--http-host", "a:8080"], {"WARP_HTTP_HOST": "b"}
+    )
+
+    assert settings.http_host == "a:8080"
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"WARP_TRANSPORT": "ftp"},
+        {"WARP_TRANSPORT": "http"},
+        {"WARP_TRANSPORT": "http", "WARP_HTTP_HOST": "http://warp"},
+        {"WARP_TRANSPORT": "http", "WARP_HTTP_HOST": "warp/evse"},
+        {"WARP_TRANSPORT": "http", "WARP_HTTP_HOST": "user@warp"},
+        {"WARP_TRANSPORT": "http", "WARP_HTTP_HOST": "warp", "WARP_HTTP_USER": "a"},
+        {"WARP_TRANSPORT": "http", "WARP_HTTP_HOST": "warp", "WARP_HTTP_PASSWORD": "a"},
+    ],
+)
+def test_invalid_transport_config_is_refused(env: dict[str, str]) -> None:
+    with pytest.raises(ConfigError):
+        load_settings([], env)
+
+
+@pytest.mark.parametrize("host", ["[::::]", "999.999.999.999", "warp:0", "warp:99999"])
+def test_invalid_http_host_is_a_config_error(host: str) -> None:
+    with pytest.raises(ConfigError, match="WARP_HTTP_HOST"):
+        load_settings([], {"WARP_TRANSPORT": "http", "WARP_HTTP_HOST": host})

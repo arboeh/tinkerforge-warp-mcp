@@ -17,7 +17,7 @@ import aiomqtt
 
 from .cache import StateCache
 from .config import Settings
-from .topics import COMMAND_TOPICS, full_topic, relative_topic
+from .topics import STATE_TOPICS, full_topic, relative_topic
 
 logger = logging.getLogger(__name__)
 
@@ -25,14 +25,15 @@ PUBLISH_TIMEOUT_S: Final = 5.0
 MAX_PAYLOAD_BYTES: Final = 64 * 1024  # larger messages are not cached
 BACKOFF_INITIAL_S: Final = 1.0
 BACKOFF_MAX_S: Final = 30.0
+UNKNOWN_RESULT: Final = "Ergebnis unbekannt, mit get_charger_status prüfen."
 
 
 class NotConnectedError(RuntimeError):
-    """Raised when a command cannot be sent because the broker is unreachable."""
+    """Raised when a command cannot be delivered (broker or wallbox unreachable or refusing)."""
 
 
 class WarpLink(Protocol):
-    """What the tool layer needs from the MQTT side."""
+    """What the tool layer needs from a transport (MQTT or HTTP)."""
 
     @property
     def connected(self) -> bool: ...
@@ -41,7 +42,10 @@ class WarpLink(Protocol):
     def last_error(self) -> str | None: ...
 
     async def publish(self, suffix: str, payload: str) -> None:
-        """Publish ``payload`` to ``<base_topic>/<suffix>``."""
+        """Send the command ``payload`` to the topic ``suffix``."""
+
+    async def refresh(self, suffixes: tuple[str, ...]) -> None:
+        """Bring the cache up to date before a read."""
 
 
 def next_backoff(current_s: float) -> float:
@@ -61,7 +65,7 @@ def payload_bytes(payload: object) -> bytes:
 
 
 class MqttClient:
-    """Subscribes to ``<base>/#`` and keeps the connection state."""
+    """Subscribes to ``<base>/#``, caches the state topics and keeps the connection state."""
 
     def __init__(self, settings: Settings, cache: StateCache) -> None:
         self._settings = settings
@@ -78,10 +82,13 @@ class MqttClient:
     def last_error(self) -> str | None:
         return self._last_error
 
+    async def refresh(self, suffixes: tuple[str, ...]) -> None:
+        """Nothing to do: the subscription keeps the cache current."""
+
     def handle_message(self, topic: str, payload: object) -> None:
-        """Store a received message; messages outside the base topic are ignored."""
+        """Store a state message; everything else (including command echoes) is ignored."""
         suffix = relative_topic(self._settings.base_topic, topic)
-        if suffix is None or suffix in COMMAND_TOPICS:
+        if suffix not in STATE_TOPICS:  # also None: outside the base topic
             return
         data = payload_bytes(payload)
         if len(data) > MAX_PAYLOAD_BYTES:
@@ -99,10 +106,13 @@ class MqttClient:
                 # QoS 1: aiomqtt waits for the broker's PUBACK before returning.
                 await client.publish(topic, payload=payload, qos=1, retain=False)
         except aiomqtt.MqttError as err:
-            raise NotConnectedError(f"Senden an {topic} fehlgeschlagen: {err}") from err
+            raise NotConnectedError(
+                f"Senden an {topic} fehlgeschlagen: {err}; {UNKNOWN_RESULT}"
+            ) from err
         except TimeoutError as err:
             raise NotConnectedError(
-                f"Senden an {topic}: keine Bestätigung vom Broker nach {PUBLISH_TIMEOUT_S:.0f} s"
+                f"Senden an {topic}: keine Bestätigung vom Broker nach "
+                f"{PUBLISH_TIMEOUT_S:.0f} s; {UNKNOWN_RESULT}"
             ) from err
 
     async def run(self) -> None:

@@ -32,6 +32,11 @@ class StateCache:
         with self._lock:
             self._entries[topic] = entry
 
+    def discard(self, topic: str) -> None:
+        """Drop the value of ``topic`` so it is not served as current any longer."""
+        with self._lock:
+            self._entries.pop(topic, None)
+
     def get(self, topic: str) -> CacheEntry | None:
         with self._lock:
             return self._entries.get(topic)

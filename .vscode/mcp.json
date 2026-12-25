@@ -5,6 +5,12 @@
       "id": "warp-mqtt-password",
       "description": "MQTT password",
       "password": true
+    },
+    {
+      "type": "promptString",
+      "id": "warp-http-password",
+      "description": "Charger password (HTTP)",
+      "password": true
     }
   ],
   "servers": {
@@ -13,10 +19,16 @@
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v0.1.0",
+        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.0.0",
         "tinkerforge-warp-mcp"
       ],
       "env": {
+        // HTTP instead of MQTT: uncomment these lines and remove WARP_MQTT_* and WARP_BASE_TOPIC.
+        // Leave out user and password if the charger has no login.
+        // "WARP_TRANSPORT": "http",
+        // "WARP_HTTP_HOST": "warp.local",
+        // "WARP_HTTP_USER": "admin",
+        // "WARP_HTTP_PASSWORD": "${input:warp-http-password}",
         "WARP_MQTT_HOST": "your-broker.local",
         "WARP_MQTT_PORT": "1883",
         "WARP_MQTT_USER": "warp",

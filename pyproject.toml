@@ -4,22 +4,23 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tinkerforge-warp-mcp"
-version = "0.1.0"
-description = "MCP server for the Tinkerforge WARP wallbox: read status and control charging directly over MQTT."
+version = "1.0.0"
+description = "MCP server for the Tinkerforge WARP wallbox: read status and control charging directly over MQTT or HTTP."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
-keywords = ["mcp", "tinkerforge", "warp", "wallbox", "mqtt", "ev-charging"]
+keywords = ["mcp", "tinkerforge", "warp", "wallbox", "mqtt", "http", "ev-charging"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Home Automation",
 ]
 dependencies = [
-    "mcp>=1.30,<2",
+    "mcp>=2,<3",
+    "httpx2>=2.5,<3",
     "aiomqtt>=2.3,<3",
 ]
 

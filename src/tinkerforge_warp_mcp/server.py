@@ -6,21 +6,25 @@
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from functools import partial
 from typing import Annotated, Any, Literal, Protocol
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from . import topics
+from . import __version__, topics
 from .cache import StateCache
 from .config import ABSOLUTE_MAX_CURRENT_A, MIN_CHARGE_CURRENT_A, Settings
+from .http_client import HttpLink
 from .models import MeterSnapshot
 from .mqtt_client import MqttClient, NotConnectedError, WarpLink
 from .parsing import (
     ParseError,
+    parse_charge_history,
     parse_charge_limits,
     parse_evse_state,
     parse_meter,
@@ -28,25 +32,38 @@ from .parsing import (
 )
 from .validation import (
     ALLOWED_PHASES,
+    ValidationError,
     effective_max_current_a,
     validate_action,
     validate_current_a,
+    validate_limit,
     validate_phases,
 )
 
 SERVER_NAME = "tinkerforge-warp-mcp"
 INSTRUCTIONS = (
-    "Reads and controls a Tinkerforge WARP wallbox over MQTT. "
-    "Call get_charger_status first. Values come from a cache filled by MQTT messages; "
+    "Reads and controls a Tinkerforge WARP wallbox over MQTT or HTTP. "
+    "Call get_charger_status first. Values come from a cache filled by the wallbox; "
     "check 'age_s' to see how old they are. Write tools change real hardware: "
-    "only use them when the user asked for it."
+    "only use them when the user asked for it. If evcc or another energy manager controls "
+    "the wallbox, it can override written values at any time."
 )
+EVCC_NOTE = "Steuert evcc oder ein anderes System die Wallbox, kann es den Wert überschreiben."
+STATUS_TOPICS = (
+    topics.EVSE_STATE,
+    topics.POWER_MANAGER_STATE,
+    topics.POWER_MANAGER_LOW_LEVEL_STATE,
+    topics.CHARGE_LIMITS_STATE,
+    topics.METERS_VALUE_IDS,
+    topics.METERS_VALUES,
+)
+METER_TOPICS = (topics.METERS_VALUE_IDS, topics.METERS_VALUES)
 METER_INCOMPLETE = (
     "Zählerdaten unvollständig: value_ids und values wurden noch nicht beide empfangen."
 )
 
-# Lazy aliases (PEP 695): FastMCP is only subscripted when a type checker asks.
-type McpServer = FastMCP[Any]
+# Lazy aliases (PEP 695): MCPServer is only subscripted when a type checker asks.
+type McpServer = MCPServer[Any]
 type LifespanFactory = Callable[[McpServer], AbstractAsyncContextManager[None]]
 
 
@@ -64,11 +81,52 @@ class WarpService:
         self._max_current_a = effective_max_current_a(settings.max_current_a)
 
     # --- reads -------------------------------------------------------------
+    async def refresh(self, suffixes: tuple[str, ...]) -> None:
+        await self._link.refresh(suffixes)
+
+    def get_charge_history(self, limit: object) -> dict[str, Any]:
+        count = validate_limit(limit)
+        result = self._envelope()
+        entry = self._cache.get(topics.LAST_CHARGES)
+        if entry is None:
+            return {**result, "error": "Noch keine Ladehistorie von der Wallbox empfangen."}
+        try:
+            sessions = parse_charge_history(entry.payload, count)
+        except ParseError as err:
+            return {**result, "error": str(err)}
+        energies = [s.energy_kwh for s in sessions if s.energy_kwh is not None]
+        total = round(sum(energies), 3) if energies else None
+        note = None
+        if sessions and not energies:
+            note = "Keine Energiewerte: die Wallbox hat für diese Ladungen keinen Zähler erfasst."
+        elif len(energies) < len(sessions):
+            note = (
+                f"Summe und Mittelwert nur aus {len(energies)} von {len(sessions)} Ladungen: "
+                "für die übrigen fehlt der Energiewert."
+            )
+        return {
+            **result,
+            "sessions": [session.as_dict() for session in sessions],
+            "summary": {
+                "count": len(sessions),
+                "count_with_energy": len(energies),
+                "energy_total_kwh": total,
+                "energy_avg_kwh": None if total is None else round(total / len(energies), 3),
+            },
+            **({"note": note} if note else {}),
+            "age_s": round(self._cache.age_s(entry), 1),
+        }
+
     def get_status(self) -> dict[str, Any]:
         result = self._envelope()
         result["evse"] = self._section(topics.EVSE_STATE, parse_evse_state)
+        low_level = self._cache.get(topics.POWER_MANAGER_LOW_LEVEL_STATE)
         result["power_manager"] = self._section(
-            topics.POWER_MANAGER_STATE, parse_power_manager_state
+            topics.POWER_MANAGER_STATE,
+            partial(
+                parse_power_manager_state,
+                low_level=None if low_level is None else low_level.payload,
+            ),
         )
         result["charge_limits"] = self._section(topics.CHARGE_LIMITS_STATE, parse_charge_limits)
         meter, meter_error = self._meter()
@@ -77,6 +135,7 @@ class WarpService:
             result["meter"] = {
                 "power_total_kw": summary["power_total_kw"],
                 "energy_total_kwh": summary["energy_total_kwh"],
+                "age_s": self._meter_age_s(),
             }
         else:
             result["meter"] = {"error": meter_error}
@@ -85,7 +144,10 @@ class WarpService:
     def get_meter_details(self) -> dict[str, Any]:
         result = self._envelope()
         meter, meter_error = self._meter()
-        result["meter"] = meter.as_dict() if meter is not None else {"error": meter_error}
+        if meter is not None:
+            result["meter"] = {**meter.as_dict(), "age_s": self._meter_age_s()}
+        else:
+            result["meter"] = {"error": meter_error}
         return result
 
     def get_limits(self) -> dict[str, Any]:
@@ -109,14 +171,15 @@ class WarpService:
         return {
             "sent": True,
             "current_a": milliamps / 1000,
-            "note": "Befehl gesendet. Mit get_charger_status prüfen, ob das Fahrzeug folgt.",
+            "note": "Befehl gesendet. Mit get_charger_status prüfen, ob das Fahrzeug folgt. "
+            + EVCC_NOTE,
         }
 
     async def control_charging(self, action: object) -> dict[str, Any]:
         valid = validate_action(action)
         suffix = topics.EVSE_START_CHARGING if valid == "start" else topics.EVSE_STOP_CHARGING
         await self._send(suffix, "null")
-        return {"sent": True, "action": valid}
+        return {"sent": True, "action": valid, "note": EVCC_NOTE}
 
     async def set_phase_switching(self, phases: object) -> dict[str, Any]:
         valid = validate_phases(phases)
@@ -126,20 +189,23 @@ class WarpService:
         return {
             "sent": True,
             "phases_wanted": valid,
-            "note": "UNGEPRÜFT: Topic stammt aus der WARP-Doku, nicht von echter Hardware. "
-            "Mit get_charger_status (power_manager.phases_active) prüfen.",
+            "note": "Befehl gesendet. Mit get_charger_status (power_manager.phases_active) prüfen. "
+            + EVCC_NOTE,
         }
 
     # --- helpers -----------------------------------------------------------
     async def _send(self, suffix: str, payload: str) -> None:
+        await self._link.refresh((topics.EVSE_STATE,))  # HTTP: retry before refusing
         if not self._link.connected:
             raise NotConnectedError(
-                f"Keine Verbindung zum MQTT-Broker ({self._broker()}); Befehl wurde nicht gesendet."
+                f"Keine Verbindung {self._peer()}; Befehl wurde nicht gesendet."
             )
         await self._link.publish(suffix, payload)
 
-    def _broker(self) -> str:
-        return f"{self._settings.mqtt_host}:{self._settings.mqtt_port}"
+    def _peer(self) -> str:
+        if self._settings.transport == "http":
+            return f"zur WARP unter {self._settings.http_host} (HTTP)"
+        return f"zum MQTT-Broker {self._settings.mqtt_host}:{self._settings.mqtt_port}"
 
     def _envelope(self) -> dict[str, Any]:
         """Connection info plus an availability hint, shared by the read tools."""
@@ -150,28 +216,34 @@ class WarpService:
         return result
 
     def _connection_info(self) -> dict[str, Any]:
+        settings = self._settings
+        if settings.transport == "http":
+            peer = {"host": settings.http_host}
+        else:
+            peer = {
+                "broker": f"{settings.mqtt_host}:{settings.mqtt_port}",
+                "base_topic": settings.base_topic,
+            }
         return {
             "connected": self._link.connected,
-            "broker": self._broker(),
-            "base_topic": self._settings.base_topic,
-            "read_only": self._settings.read_only,
+            "transport": settings.transport,
+            **peer,
+            "read_only": settings.read_only,
         }
 
     def _availability_hint(self) -> str | None:
         if not self._link.connected:
-            text = (
-                f"Keine Verbindung zum MQTT-Broker {self._settings.mqtt_host}:"
-                f"{self._settings.mqtt_port}; es wird weiter versucht."
-            )
+            text = f"Keine Verbindung {self._peer()}; es wird weiter versucht."
             if self._link.last_error:
                 text += f" Letzter Fehler: {self._link.last_error}."
             if len(self._cache):
                 text += " Die Werte stammen aus dem Cache und können veraltet sein (siehe age_s)."
             return text
         if not len(self._cache):
+            check = "WARP_HTTP_HOST" if self._settings.transport == "http" else "WARP_BASE_TOPIC"
             return (
                 "Verbunden, aber noch keine Daten von der Wallbox empfangen. "
-                "WARP_BASE_TOPIC prüfen und kurz warten."
+                f"{check} prüfen und kurz warten."
             )
         return None
 
@@ -187,6 +259,11 @@ class WarpService:
             return {"error": str(err)}
         return {**data, "age_s": round(self._cache.age_s(entry), 1)}
 
+    def _meter_age_s(self) -> float:
+        """Age of the measured values; MQTT sends the id list only rarely."""
+        entry = self._cache.get(topics.METERS_VALUES)
+        return 0.0 if entry is None else round(self._cache.age_s(entry), 1)
+
     def _meter(self) -> tuple[MeterSnapshot | None, str | None]:
         ids = self._cache.get(topics.METERS_VALUE_IDS)
         values = self._cache.get(topics.METERS_VALUES)
@@ -198,6 +275,15 @@ class WarpService:
             return None, str(err)
 
 
+@contextlib.contextmanager
+def _tool_errors() -> Iterator[None]:
+    """mcp 2.x passes only ``ToolError`` texts to the client, anything else is hidden."""
+    try:
+        yield
+    except (ValidationError, NotConnectedError) as err:
+        raise ToolError(str(err)) from err
+
+
 def build_server(
     settings: Settings,
     cache: StateCache,
@@ -207,9 +293,10 @@ def build_server(
 ) -> McpServer:
     """Create the MCP server; in read-only mode the write tools are not registered."""
     service = WarpService(settings, cache, link)
-    mcp: McpServer = FastMCP(
+    mcp: McpServer = MCPServer(
         SERVER_NAME,
         instructions=INSTRUCTIONS,
+        version=__version__,
         lifespan=lifespan,
         log_level=settings.log_level,
     )
@@ -221,12 +308,24 @@ def build_server(
 
 
 def create_server(settings: Settings) -> McpServer:
-    """Wire the real MQTT client; it runs as a background task for the server lifetime."""
+    """Wire the configured transport for the lifetime of the server."""
     cache = StateCache()
+    if settings.transport == "http":
+        http = HttpLink(settings, cache)
+
+        @asynccontextmanager
+        async def http_lifespan(_server: McpServer) -> AsyncIterator[None]:
+            try:
+                yield
+            finally:
+                await http.aclose()
+
+        return build_server(settings, cache, http, lifespan=http_lifespan)
+
     client = MqttClient(settings, cache)
 
     @asynccontextmanager
-    async def lifespan(_server: McpServer) -> AsyncIterator[None]:
+    async def mqtt_lifespan(_server: McpServer) -> AsyncIterator[None]:
         task = asyncio.create_task(client.run(), name="warp-mqtt")
         try:
             yield
@@ -235,13 +334,14 @@ def create_server(settings: Settings) -> McpServer:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 
-    return build_server(settings, cache, client, lifespan=lifespan)
+    return build_server(settings, cache, client, lifespan=mqtt_lifespan)
 
 
 def _register_resources(mcp: McpServer, service: WarpService) -> None:
     @mcp.resource("warp://status/summary", mime_type="application/json")
-    def status_summary() -> str:
+    async def status_summary() -> str:
         """Current charger status as JSON."""
+        await service.refresh(STATUS_TOPICS)
         return json.dumps(service.get_status(), ensure_ascii=False, indent=2)
 
     @mcp.resource("warp://config/limits", mime_type="application/json")
@@ -251,23 +351,40 @@ def _register_resources(mcp: McpServer, service: WarpService) -> None:
 
 
 def _register_read_tools(mcp: McpServer, service: WarpService) -> None:
-    read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+    read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
     @mcp.tool(annotations=read_only)
-    def get_charger_status() -> dict[str, Any]:
+    async def get_charger_status() -> dict[str, Any]:
         """Charger state (IEC 61851), allowed current, phases, charge limits, meter summary."""
+        await service.refresh(STATUS_TOPICS)
         return service.get_status()
 
     @mcp.tool(annotations=read_only)
-    def get_meter_details() -> dict[str, Any]:
+    async def get_meter_details() -> dict[str, Any]:
         """Voltage, current and power per phase plus total power (kW) and energy (kWh)."""
+        await service.refresh(METER_TOPICS)
         return service.get_meter_details()
+
+    @mcp.tool(annotations=read_only)
+    async def get_charge_history(
+        limit: Annotated[
+            int,
+            Field(strict=True, description="Number of past charges, newest first: 1 to 30."),
+        ] = 10,
+    ) -> dict[str, Any]:
+        """Past charging sessions (start, duration, kWh, user id) with a summary."""
+        await service.refresh((topics.LAST_CHARGES,))
+        with _tool_errors():
+            return service.get_charge_history(limit)
 
 
 def _register_write_tools(mcp: McpServer, service: WarpService) -> None:
     @mcp.tool(
         annotations=ToolAnnotations(
-            readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False
+            read_only_hint=False,
+            destructive_hint=True,
+            idempotent_hint=True,
+            open_world_hint=False,
         )
     )
     async def set_charging_current(
@@ -282,20 +399,25 @@ def _register_write_tools(mcp: McpServer, service: WarpService) -> None:
         ],
     ) -> dict[str, Any]:
         """Set the external charging current limit of the wallbox."""
-        return await service.set_charging_current(current_ampere)
+        with _tool_errors():
+            return await service.set_charging_current(current_ampere)
 
     @mcp.tool(
         annotations=ToolAnnotations(
-            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
+            read_only_hint=False,
+            destructive_hint=True,
+            idempotent_hint=False,
+            open_world_hint=False,
         )
     )
     async def control_charging(action: Literal["start", "stop"]) -> dict[str, Any]:
         """Start or stop a charging session."""
-        return await service.control_charging(action)
+        with _tool_errors():
+            return await service.control_charging(action)
 
     @mcp.tool(
         annotations=ToolAnnotations(
-            readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False
+            read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
         )
     )
     async def set_phase_switching(
@@ -304,5 +426,6 @@ def _register_write_tools(mcp: McpServer, service: WarpService) -> None:
             Field(strict=True, description="Wanted number of phases: 1 or 3."),
         ],
     ) -> dict[str, Any]:
-        """Switch between 1-phase and 3-phase charging (UNVERIFIED topic, needs hardware test)."""
-        return await service.set_phase_switching(phases)
+        """Switch between 1-phase and 3-phase charging."""
+        with _tool_errors():
+            return await service.set_phase_switching(phases)
