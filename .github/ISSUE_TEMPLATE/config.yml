@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/arboeh/tinkerforge-warp-mcp/security/advisories/new
+    about: Report vulnerabilities privately, not as a public issue
+  - name: Documentation
+    url: https://github.com/arboeh/tinkerforge-warp-mcp?tab=readme-ov-file
+    about: Read the documentation before opening an issue
+  - name: Changelog
+    url: https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/CHANGELOG.md
+    about: Check recent changes, bug fixes and known limitations
