@@ -240,6 +240,12 @@ uv run mypy src
 
 Tests need no broker or charger.
 
+## Glama listing
+
+The server is listed on [Glama](https://glama.ai/mcp/servers/arboeh/tinkerforge-warp-mcp). There you can browse its tools and check its quality score.
+
+[![arboeh/tinkerforge-warp-mcp MCP server](https://glama.ai/mcp/servers/arboeh/tinkerforge-warp-mcp/badges/score.svg)](https://glama.ai/mcp/servers/arboeh/tinkerforge-warp-mcp)
+
 ## Changelog
 
 See [CHANGELOG.md](https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/CHANGELOG.md).

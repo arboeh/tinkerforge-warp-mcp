@@ -238,6 +238,12 @@ uv run mypy src
 
 Die Tests brauchen weder Broker noch Wallbox.
 
+## Glama-Eintrag
+
+Der Server ist bei [Glama](https://glama.ai/mcp/servers/arboeh/tinkerforge-warp-mcp) eingetragen. Dort lassen sich die Tools ansehen und die Qualitätsbewertung prüfen.
+
+[![arboeh/tinkerforge-warp-mcp MCP server](https://glama.ai/mcp/servers/arboeh/tinkerforge-warp-mcp/badges/score.svg)](https://glama.ai/mcp/servers/arboeh/tinkerforge-warp-mcp)
+
 ## Changelog
 
 Siehe [CHANGELOG.md](https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/CHANGELOG.md).
