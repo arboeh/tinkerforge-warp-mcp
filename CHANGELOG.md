@@ -5,6 +5,29 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-26
+
+### Added
+
+- Package on PyPI: `uvx tinkerforge-warp-mcp@1.2.0` replaces `uvx --from git+...`
+- Entry `io.github.arboeh/tinkerforge-warp-mcp` in the MCP Registry (`server.json`)
+- Release workflow for `v*` tags: checks tag, version and branch, runs the tests, builds, uploads
+  to PyPI with Trusted Publishing (environment `pypi`, manual approval) and then publishes to the
+  registry with GitHub OIDC
+- `tests/test_release.py`: versions, README pins, registry manifest and workflow rules stay in step
+
+### Changed
+
+- The sdist contains an allowlist of files only (no editor settings or CI files)
+- Links in both READMEs are absolute, so they work on PyPI
+- Project URLs in the package metadata
+
+### Known limitations
+
+- `uvx tinkerforge-warp-mcp@<version>` does not use `uv.lock`: the pin fixes the package, not the
+  dependency versions
+- The MCP Registry is in preview; entries may be reset
+
 ## [1.1.0] - 2026-12-25
 
 ### Added

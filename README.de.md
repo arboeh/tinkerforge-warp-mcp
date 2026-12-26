@@ -3,6 +3,7 @@
   <img alt="tinkerforge-warp-mcp" src="https://raw.githubusercontent.com/arboeh/tinkerforge-warp-mcp/main/docs/assets/heading-light.svg" height="40">
 </picture>
 
+[![PyPI](https://img.shields.io/pypi/v/tinkerforge-warp-mcp)](https://pypi.org/project/tinkerforge-warp-mcp/)
 [![Release](https://img.shields.io/github/v/release/arboeh/tinkerforge-warp-mcp)](https://github.com/arboeh/tinkerforge-warp-mcp/releases)
 [![CI](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/codeql.yml/badge.svg)](https://github.com/arboeh/tinkerforge-warp-mcp/actions/workflows/codeql.yml)
@@ -11,16 +12,16 @@
 [![MCP](https://img.shields.io/badge/MCP-stdio-5A32A3)](https://modelcontextprotocol.io)
 [![MQTT](https://img.shields.io/badge/MQTT%20%7C%20HTTP-660066?logo=mqtt)](https://mqtt.org)
 [![Tinkerforge](https://img.shields.io/badge/Tinkerforge-WARP2%20%2F%20WARP3%20%2F%20WARP4-005B96)](https://www.warp-charger.com/)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/LICENSE)
 
-[English](README.md) | **Deutsch**
+[English](https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/README.md) | **Deutsch**
 
 MCP-Server für die Tinkerforge-WARP-Wallbox: ein KI-Assistent liest und steuert
 die Wallbox direkt über MQTT oder HTTP.
 
-**[MQTT-Topics](docs/mqtt-topics.md)** · **[Changelog](CHANGELOG.md)**
+**[MQTT-Topics](https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/docs/mqtt-topics.md)** · **[Changelog](https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/CHANGELOG.md)**
 
-**Installation:** Start per `uvx` ([Details](#schnellstart)).
+**Installation:** Start per `uvx` ([Details](https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/README.de.md#schnellstart)).
 
 > **⚠️ Schreibende Tools sind standardmäßig aktiv** und wirken auf echte Hardware. Soll der
 > Assistent nur lesen, `WARP_READ_ONLY=true` setzen.
@@ -53,7 +54,7 @@ dieselbe Schnittstelle.
 ## Schnellstart
 
 ```bash
-uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0 tinkerforge-warp-mcp
+uvx tinkerforge-warp-mcp@1.2.0
 ```
 
 Aus einem lokalen Checkout: `uv run tinkerforge-warp-mcp` oder `uvx --from . tinkerforge-warp-mcp`.
@@ -88,7 +89,7 @@ claude mcp add tinkerforge-warp \
   --env WARP_TRANSPORT=http \
   --env WARP_HTTP_HOST=warp.local \
   --env WARP_READ_ONLY=true \
-  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0 tinkerforge-warp-mcp
+  -- uvx tinkerforge-warp-mcp@1.2.0
 ```
 
 Verlangt die Wallbox eine Anmeldung (Digest), kommen `--env WARP_HTTP_USER=... --env
@@ -120,11 +121,7 @@ WARP_HTTP_PASSWORD=...` dazu. Die `env`-Blöcke der Client-Beispiele unten nehme
     "tinkerforge-warp": {
       "type": "stdio",
       "command": "uvx",
-      "args": [
-        "--from",
-        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0",
-        "tinkerforge-warp-mcp"
-      ],
+      "args": ["tinkerforge-warp-mcp@1.2.0"],
       "env": {
         // HTTP statt MQTT: diese Zeilen einkommentieren, WARP_MQTT_* und WARP_BASE_TOPIC entfernen.
         // Benutzer und Passwort weglassen, wenn die Wallbox keine Anmeldung hat.
@@ -152,7 +149,7 @@ claude mcp add tinkerforge-warp \
   --env WARP_MQTT_HOST=your-broker.local \
   --env WARP_BASE_TOPIC=warp2/ABC \
   --env WARP_READ_ONLY=true \
-  -- uvx --from git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0 tinkerforge-warp-mcp
+  -- uvx tinkerforge-warp-mcp@1.2.0
 ```
 
 Braucht der Broker einen Login, kommen `--env WARP_MQTT_USER=... --env WARP_MQTT_PASSWORD=...` dazu.
@@ -166,11 +163,7 @@ In `claude_desktop_config.json` eintragen:
   "mcpServers": {
     "tinkerforge-warp": {
       "command": "uvx",
-      "args": [
-        "--from",
-        "git+https://github.com/arboeh/tinkerforge-warp-mcp@v1.1.0",
-        "tinkerforge-warp-mcp"
-      ],
+      "args": ["tinkerforge-warp-mcp@1.2.0"],
       "env": {
         "WARP_MQTT_HOST": "your-broker.local",
         "WARP_BASE_TOPIC": "warp2/ABC",
@@ -215,7 +208,7 @@ markiert, damit Clients vor der Ausführung fragen können.
 | Tinkerforge WARP2 | ungetestet |
 | Tinkerforge WARP4 | ungetestet |
 
-Topics, Payloads und Einheiten: [docs/mqtt-topics.md](docs/mqtt-topics.md) (englisch).
+Topics, Payloads und Einheiten: [docs/mqtt-topics.md](https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/docs/mqtt-topics.md) (englisch).
 
 ## Sicherheitshinweise
 
@@ -230,8 +223,9 @@ Topics, Payloads und Einheiten: [docs/mqtt-topics.md](docs/mqtt-topics.md) (engl
 - Statusantworten enthalten Broker-Adresse und Basis-Topic (mit WARP-UID) oder den Wallbox-Host, die
   Ladehistorie und die laufende Ladung enthalten Benutzer-IDs. Alles geht über den Client an den KI-Anbieter.
 - Schreibende Tools haben kein Rate-Limit. Ohne Bedarf `WARP_READ_ONLY=true` setzen.
-- `uvx --from git+...@v1.1.0` ist auf den Release-Tag gepinnt; ohne den Zusatz `@v1.1.0` startet es den neuesten Commit des Standard-Branches. Der Tag pinnt nur den Code: `uvx` nutzt `uv.lock` nicht, die Versionen der Abhängigkeiten können abweichen (Docker-Image und CI nutzen das Lockfile).
-- Sicherheitslücken melden: siehe [SECURITY.md](SECURITY.md) (privates Melden über GitHub).
+- `uvx tinkerforge-warp-mcp@1.2.0` ist auf dieses Release gepinnt; ohne den Zusatz `@1.2.0` startet `uvx` das neueste Release. Der Pin legt nur das Paket fest: `uvx` nutzt `uv.lock` nicht, die Versionen der Abhängigkeiten können abweichen (Docker-Image und CI nutzen das Lockfile).
+- Releases baut und lädt ein GitHub-Workflow nach PyPI (Trusted Publishing, kein gespeichertes Token); der Upload wartet auf eine manuelle Freigabe. Derselbe Workflow trägt den Server als `io.github.arboeh/tinkerforge-warp-mcp` in die MCP Registry ein.
+- Sicherheitslücken melden: siehe [SECURITY.md](https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/SECURITY.md) (privates Melden über GitHub).
 
 ## Entwicklung
 
@@ -246,11 +240,11 @@ Die Tests brauchen weder Broker noch Wallbox.
 
 ## Changelog
 
-Siehe [CHANGELOG.md](CHANGELOG.md).
+Siehe [CHANGELOG.md](https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/CHANGELOG.md).
 
 ## Lizenz
 
-[GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only). Versionen bis 0.1.0 stehen unter MIT.
+[GNU Affero General Public License v3.0 only](https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/LICENSE) (AGPL-3.0-only). Versionen bis 0.1.0 stehen unter MIT.
 
 Name und Logo: den Namen *tinkerforge-warp-mcp* und das AB-Logo nicht für eigene Produkte oder Forks verwenden; Forks umbenennen. Die Nennung des Projekts als Herkunft des Codes ist erlaubt.
 

@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 1.1.x   | yes       |
+| 1.2.x   | yes       |
+| 1.1.x   | no        |
 | 1.0.x   | no        |
 | 0.1.x   | no        |
 
@@ -31,7 +32,9 @@ there is no guaranteed response time.
   and the current charge contain user IDs. They are sent to the AI provider of your client.
 - Text sent by the charger in an error answer reaches the assistant: it is cut to one line of 200
   characters and marked as data, which lowers but does not remove the risk of prompt injection.
-- `uvx --from git+...` does not use `uv.lock`, so dependency versions are resolved at install time.
-  The Docker image is built from the lockfile.
+- `uvx tinkerforge-warp-mcp@<version>` does not use `uv.lock`, so dependency versions are resolved
+  at install time. The Docker image is built from the lockfile.
+- Releases come from PyPI (`tinkerforge-warp-mcp`) and are uploaded by the release workflow with
+  Trusted Publishing; no upload token exists. Pin the version in your client configuration.
 
 See the "Known limitations" in [CHANGELOG.md](CHANGELOG.md) and the README for details.

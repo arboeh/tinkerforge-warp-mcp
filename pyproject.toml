@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tinkerforge-warp-mcp"
-version = "1.1.0"
+version = "1.2.0"
 description = "MCP server for the Tinkerforge WARP wallbox: read status and control charging directly over MQTT or HTTP."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -24,6 +24,12 @@ dependencies = [
     "aiomqtt>=2.3,<3",
 ]
 
+[project.urls]
+Homepage = "https://github.com/arboeh/tinkerforge-warp-mcp"
+Repository = "https://github.com/arboeh/tinkerforge-warp-mcp"
+Issues = "https://github.com/arboeh/tinkerforge-warp-mcp/issues"
+Changelog = "https://github.com/arboeh/tinkerforge-warp-mcp/blob/main/CHANGELOG.md"
+
 [project.scripts]
 tinkerforge-warp-mcp = "tinkerforge_warp_mcp.__main__:main"
 
@@ -38,6 +44,21 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tinkerforge_warp_mcp"]
+
+# Allowlist: nothing else (editor settings, CI files, caches) ends up in the sdist.
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/docs/mqtt-topics.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/README.de.md",
+    "/README.md",
+    "/SECURITY.md",
+    "/server.json",
+    "/uv.lock",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
